@@ -1,5 +1,6 @@
 ///|
-pub(all) struct RespoIndexKey(String) derive(Eq)
+#derive(Eq, Hash)
+pub(all) struct RespoIndexKey(String)
 
 ///|
 pub fn RespoIndexKey::to_cirru(self : RespoIndexKey) -> Cirru {
@@ -7,9 +8,12 @@ pub fn RespoIndexKey::to_cirru(self : RespoIndexKey) -> Cirru {
 }
 
 ///|
-pub impl Show for RespoIndexKey with output(self, logger) {
+pub impl Show for RespoIndexKey with fn output(self, logger) {
   logger.write_string(self.0)
 }
+
+///|
+pub extend RespoIndexKey with Show::{to_string}
 
 ///|
 /// internal abstraction for an element
@@ -37,7 +41,7 @@ pub fn[T, G] RespoElement::to_node(
 }
 
 ///|
-pub impl[T, G] Eq for RespoElement[T, G] with equal(
+pub impl[T, G] Eq for RespoElement[T, G] with fn equal(
   self : RespoElement[T, G],
   other : RespoElement[T, G],
 ) -> Bool {
@@ -68,10 +72,13 @@ pub impl[T, G] Eq for RespoElement[T, G] with equal(
 }
 
 ///|
-pub impl[T, G] Show for RespoElement[T, G] with output(self, logger) {
+pub impl[T, G] Show for RespoElement[T, G] with fn output(self, logger) {
   let ret = "(RespoElement \{self.name})"
   logger.write_string(ret)
 }
+
+///|
+pub extend RespoElement with Show::{to_string}
 
 ///|
 pub fn[T, G] RespoElement::set_attribute(
@@ -104,9 +111,9 @@ pub fn respo_attrs(
   checked? : Bool,
   selected? : Bool,
   read_only? : Bool,
-  max_length? : Int,
-  min_length? : Int,
-  tab_index? : Int,
+  max_length? : Int32,
+  min_length? : Int32,
+  tab_index? : Int32,
   content_editable? : Bool,
   width? : String,
   height? : String,
@@ -117,7 +124,7 @@ pub fn respo_attrs(
   /// data attributes as a Map, keys will be prefixed with "data-"
   data? : Map[String, String],
 ) -> Map[String, String] {
-  let result = {}
+  let result : Map[String, String] = Map([])
   if id is Some(value) {
     result.set("id", value)
   }

@@ -52,7 +52,7 @@ pub fn[T, G] dispatch_global_event(
   tree : @node.RespoNode[T, G],
   dispatch : @node.DispatchFn[T],
 ) -> Unit raise @node.RespoCommonError {
-  let handlers = collect_global_handlers(tree, @immut/vector.new())
+  let handlers = collect_global_handlers(tree, @immut/vector.Vector::empty())
 
   // Call each handler with the event
   for _i, handler_info in handlers {

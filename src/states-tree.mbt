@@ -29,17 +29,17 @@ pub(all) struct RespoStatesTree {
 }
 
 ///|
-pub impl Default for RespoStatesTree with default() {
+pub impl Default for RespoStatesTree with fn default() {
   {
     data: None,
     backup: None,
-    cursor: @immut/vector.new(),
-    branches: @immut/hashmap.new(),
+    cursor: @immut/vector.Vector::empty(),
+    branches: @immut/hashmap.HashMap::empty(),
   }
 }
 
 ///|
-pub impl Eq for RespoStatesTree with equal(self, other) {
+pub impl Eq for RespoStatesTree with fn equal(self, other) {
   if self.cursor.to_array() != other.cursor.to_array() {
     return false
   }
@@ -73,29 +73,32 @@ pub impl Eq for RespoStatesTree with equal(self, other) {
 }
 
 ///|
-pub impl ToJson for RespoStatesTree with to_json(self : RespoStatesTree) -> Json {
-  let object = {}
-  object.set("cursor", self.cursor.to_array().to_json())
+pub impl ToJson for RespoStatesTree with fn to_json(self : RespoStatesTree) -> Json {
+  let object : Map[String, Json] = Map([])
+  object.set("cursor", ToJson::to_json(self.cursor.to_array()))
   // Convert branches to a mutable Map for JSON serialization
-  let branches_map : Map[String, RespoStatesTree] = {}
+  let branches_map : Map[String, RespoStatesTree] = Map([])
   for k, v in self.branches {
     branches_map.set(k, v)
   }
-  object.set("branches", branches_map.to_json())
-  object.set("backup", self.backup.to_json())
+  object.set("branches", ToJson::to_json(branches_map))
+  object.set("backup", ToJson::to_json(self.backup))
   object.set("data", Json::null()) // represent variant `None` with null
   Json::object(object)
 }
 
 ///|
-pub impl Show for RespoStatesTree with output(self, logger) {
-  logger.write_string(self.to_json().stringify(indent=2))
+pub impl Show for RespoStatesTree with fn output(self, logger) {
+  logger.write_string(ToJson::to_json(self).stringify(indent=2))
 }
+
+///|
+pub extend RespoStatesTree with Show::{to_string}
 
 // thx to @ChenYubin
 
 ///|
-pub impl @json.FromJson for RespoStatesTree with from_json(json, path) {
+pub impl @json.FromJson for RespoStatesTree with fn from_json(json, path) {
   match json {
     {
       "data": _data,
@@ -154,15 +157,75 @@ pub fn[T : Default + @json.FromJson + ToJson] RespoStatesTree::cast_branch(
       _ => {
         @dom_ffi.warn_log(
           "failed to restore from backup at " +
-          self.cursor.to_array().to_json().stringify(),
+          ToJson::to_json(self.cursor.to_array()).stringify(),
         )
-        T::default()
+        Default::default()
       }
     }
   } else {
     // println("cast_branch: no data or backup at \{self.cursor}, use default")
-    T::default()
+    Default::default()
   }
+}
+
+///|
+/// Returns `true` if this state-tree branch has initialized data or restored JSON backup.
+pub fn RespoStatesTree::has_state(self : RespoStatesTree) -> Bool {
+  self.data is Some(_) || self.backup is Some(_)
+}
+
+///|
+/// Like `local_pair()`, but uses `init()` as a lazy initial value when the branch
+/// has no state yet (similar to React `useState(() => initial)`).
+pub fn[T : Default + @json.FromJson + ToJson] RespoStatesTree::local_pair_with(
+  self : RespoStatesTree,
+  init : () -> T,
+) -> (T, @node.RespoCursor[T]) {
+  let data : T = if self.has_state() { self.cast_branch() } else { init() }
+  let cursor = self.path()
+  (data, cursor)
+}
+
+///|
+/// Pick a nested branch along multiple cursor segments in one call.
+pub fn RespoStatesTree::pick_path(
+  self : RespoStatesTree,
+  segments : Array[String],
+) -> RespoStatesTree {
+  let mut cur = self
+  for seg in segments {
+    cur = cur.pick(seg)
+  }
+  cur
+}
+
+///|
+/// Immutably removes a direct child branch by name.
+pub fn RespoStatesTree::remove_branch(
+  self : RespoStatesTree,
+  name : String,
+) -> RespoStatesTree {
+  { ..self, branches: self.branches.remove(name), }
+}
+
+///|
+/// Immutably prunes direct child branches not present in `keep_keys`,
+/// helping prevent state-tree growth in dynamic keyed lists.
+pub fn RespoStatesTree::prune_branches(
+  self : RespoStatesTree,
+  keep_keys : Array[String],
+) -> RespoStatesTree {
+  let keep_set : Map[String, Bool] = Map([])
+  for k in keep_keys {
+    keep_set.set(k, true)
+  }
+  let mut next_branches = self.branches
+  for k, _ in self.branches {
+    if !keep_set.contains(k) {
+      next_branches = next_branches.remove(k)
+    }
+  }
+  { ..self, branches: next_branches, }
 }
 
 ///|
@@ -198,7 +261,7 @@ pub fn RespoStatesTree::pick(
       data: None,
       backup: None,
       cursor: next_cursor,
-      branches: @immut/hashmap.new(),
+      branches: @immut/hashmap.HashMap::empty(),
     }
   }
 }
@@ -212,29 +275,29 @@ pub fn RespoStatesTree::set_in(
 ) -> RespoStatesTree {
   if change.cursor.is_empty() {
     // Update at current position
-    { ..self, data: change.data, backup: change.backup }
+    { ..self, data: change.data, backup: change.backup, }
   } else if change.cursor.length() == 1 {
     let p0 = change.cursor[0]
     let branch = match self.branches.get(p0) {
-      Some(existing) => existing.set_in({ ..change, cursor: [] })
+      Some(existing) => existing.set_in({ ..change, cursor: [], })
       None => {
         let new_branch = self.pick(p0)
-        new_branch.set_in({ ..change, cursor: [] })
+        new_branch.set_in({ ..change, cursor: [], })
       }
     }
-    { ..self, branches: self.branches.add(p0, branch) }
+    { ..self, branches: self.branches.insert(p0, branch), }
   } else {
     // Use ArrayView slices and convert to Array for recursive call
     let p0 = change.cursor[0]
     let p_rest = change.cursor[1:].to_owned()
     let branch = match self.branches.get(p0) {
-      Some(existing) => existing.set_in({ ..change, cursor: p_rest })
+      Some(existing) => existing.set_in({ ..change, cursor: p_rest, })
       None => {
         let new_branch = self.pick(p0)
-        new_branch.set_in({ ..change, cursor: p_rest })
+        new_branch.set_in({ ..change, cursor: p_rest, })
       }
     }
-    { ..self, branches: self.branches.add(p0, branch) }
+    { ..self, branches: self.branches.insert(p0, branch), }
   }
 }
 
@@ -253,15 +316,15 @@ pub(all) struct RespoUpdateState {
 }
 
 ///|
-pub impl ToJson for RespoUpdateState with to_json(self) -> Json {
-  let object = {}
-  object.set("cursor", self.cursor.to_json())
-  object.set("backup", self.backup.to_json())
+pub impl ToJson for RespoUpdateState with fn to_json(self) -> Json {
+  let object : Map[String, Json] = Map([])
+  object.set("cursor", ToJson::to_json(self.cursor))
+  object.set("backup", ToJson::to_json(self.backup))
   Json::object(object)
 }
 
 ///|
-pub impl Eq for RespoUpdateState with equal(self, other) {
+pub impl Eq for RespoUpdateState with fn equal(self, other) {
   if self.cursor != other.cursor {
     return false
   }

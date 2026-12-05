@@ -1,5 +1,30 @@
 ///|
-using @cirru {type Cirru}
+/// Lightweight S-expression representation used for VDOM diff inspection and debugging.
+#derive(Eq)
+pub(all) enum Cirru {
+  Leaf(String)
+  List(Array[Cirru])
+}
+
+///|
+pub impl Show for Cirru with fn output(self, logger) -> Unit {
+  match self {
+    Leaf(s) => logger.write_string(s)
+    List(items) => {
+      logger.write_string("(")
+      for idx, item in items {
+        if idx > 0 {
+          logger.write_string(" ")
+        }
+        Show::output(item, logger)
+      }
+      logger.write_string(")")
+    }
+  }
+}
+
+///|
+pub extend Cirru with Show::{to_string}
 
 ///|
 /// coord of on virtual dom
@@ -9,7 +34,7 @@ pub(all) enum RespoCoord {
 }
 
 ///|
-pub impl Show for RespoCoord with output(self, logger) -> Unit {
+pub impl Show for RespoCoord with fn output(self, logger) -> Unit {
   match self {
     Key(key) => logger.write_string("(Key " + key.to_string() + ")")
     Comp(comp) => logger.write_string("(Comp " + comp + ")")
@@ -17,48 +42,54 @@ pub impl Show for RespoCoord with output(self, logger) -> Unit {
 }
 
 ///|
+pub extend RespoCoord with Show::{to_string}
+
+///|
 /// Diff/patch for virtual DOM, note that children are not included in this type
 enum DomChange[T, G] {
   ReplaceElement(
     coord~ : @immut/vector.Vector[RespoCoord],
-    dom_path~ : @immut/vector.Vector[UInt],
-    node~ : RespoNode[T, G]
+    dom_path~ : @immut/vector.Vector[UInt32],
+    node~ : RespoNode[T, G],
   )
   ModifyChildren(
     coord~ : @immut/vector.Vector[RespoCoord],
-    dom_path~ : @immut/vector.Vector[UInt],
-    operations~ : Array[ChildDomOp[T, G]]
+    dom_path~ : @immut/vector.Vector[UInt32],
+    operations~ : Array[ChildDomOp[T, G]],
   )
   ModifyAttrs(
     coord~ : @immut/vector.Vector[RespoCoord],
-    dom_path~ : @immut/vector.Vector[UInt],
+    dom_path~ : @immut/vector.Vector[UInt32],
     set~ : Map[String, String],
-    unset~ : @hashset.HashSet[String]
+    unset~ : @hashset.HashSet[String],
   )
   ModifyStyle(
     coord~ : @immut/vector.Vector[RespoCoord],
-    dom_path~ : @immut/vector.Vector[UInt],
+    dom_path~ : @immut/vector.Vector[UInt32],
     set~ : Map[String, String],
-    unset~ : @hashset.HashSet[String]
+    unset~ : @hashset.HashSet[String],
   )
   ModifyEvent(
     coord~ : @immut/vector.Vector[RespoCoord],
-    dom_path~ : @immut/vector.Vector[UInt],
+    dom_path~ : @immut/vector.Vector[UInt32],
     add~ : @hashset.HashSet[RespoEventType],
-    remove~ : @hashset.HashSet[RespoEventType]
+    remove~ : @hashset.HashSet[RespoEventType],
   )
   Effect(
     coord~ : @immut/vector.Vector[RespoCoord],
-    dom_path~ : @immut/vector.Vector[UInt],
+    dom_path~ : @immut/vector.Vector[UInt32],
     effect_type~ : RespoEffectType,
-    skip_indexes~ : @hashset.HashSet[Int]
+    skip_indexes~ : @hashset.HashSet[Int32],
   )
 }
 
 ///|
-pub impl[T, G] Show for DomChange[T, G] with output(self, logger) {
+pub impl[T, G] Show for DomChange[T, G] with fn output(self, logger) {
   logger.write_string(self.to_cirru().to_string())
 }
+
+///|
+pub extend DomChange with Show::{to_string}
 
 ///|
 pub fn[T, G] DomChange::to_cirru(self : DomChange[T, G]) -> Cirru {
@@ -140,15 +171,15 @@ pub fn[T, G] DomChange::to_cirru(self : DomChange[T, G]) -> Cirru {
 
 ///|
 enum ChildDomOp[T, G] {
-  InsertAfter(UInt, RespoIndexKey, RespoNode[T, G])
-  RemoveAt(UInt)
+  InsertAfter(UInt32, RespoIndexKey, RespoNode[T, G])
+  RemoveAt(UInt32)
   Append(RespoIndexKey, RespoNode[T, G])
   Prepend(RespoIndexKey, RespoNode[T, G])
   NestedEffect(
     nested_coord~ : @immut/vector.Vector[RespoCoord],
-    nested_dom_path~ : @immut/vector.Vector[UInt],
+    nested_dom_path~ : @immut/vector.Vector[UInt32],
     effect_type~ : RespoEffectType,
-    skip_indexes~ : @hashset.HashSet[Int]
+    skip_indexes~ : @hashset.HashSet[Int32],
   )
 }
 
@@ -181,7 +212,7 @@ pub fn[T, G] ChildDomOp::to_cirru(self : ChildDomOp[T, G]) -> Cirru {
 ///|
 pub fn[T, G] DomChange::get_dom_path(
   self : DomChange[T, G],
-) -> @immut/vector.Vector[UInt] {
+) -> @immut/vector.Vector[UInt32] {
   match self {
     ReplaceElement(dom_path~, ..) => dom_path
     ModifyChildren(dom_path~, ..) => dom_path
@@ -207,14 +238,14 @@ pub fn coord_path_to_cirru(coord : @immut/vector.Vector[RespoCoord]) -> Cirru {
 }
 
 ///|
-pub fn dom_path_to_cirru(dom_path : @immut/vector.Vector[UInt]) -> Cirru {
+pub fn dom_path_to_cirru(dom_path : @immut/vector.Vector[UInt32]) -> Cirru {
   let items = dom_path.map(fn(x) { Cirru::Leaf(x.to_string()) })
   List(items.to_array())
 }
 
 ///|
 /// turn @hashset.T[Int] to Cirru
-pub fn indexes_to_cirru(xs : @hashset.HashSet[Int]) -> Cirru {
+pub fn indexes_to_cirru(xs : @hashset.HashSet[Int32]) -> Cirru {
   let items : Array[Cirru] = []
   for x in xs {
     items.push(Leaf(x.to_string()))

@@ -6,23 +6,23 @@ pub struct StateRef[T] {
 }
 
 ///|
-pub impl[T] Eq for StateRef[T] with equal(_self, _other) {
+pub impl[T] Eq for StateRef[T] with fn equal(_self, _other) {
   return true
 }
 
 ///|
-pub impl[T] Hash for StateRef[T] with hash_combine(_self, hasher) {
-  "[Ref]".hash_combine(hasher)
+pub impl[T] Hash for StateRef[T] with fn hash_combine(_self, hasher) {
+  Hash::hash_combine("[Ref]", hasher)
 }
 
 ///|
-pub impl[T : Default] Default for StateRef[T] with default() {
-  StateRef::new(T::default())
+pub impl[T : Default] Default for StateRef[T] with fn default() {
+  StateRef::new(Default::default())
 }
 
 ///|
 pub fn[T] StateRef::new(value : T) -> StateRef[T] {
-  { cell: Ref(value) }
+  { cell: Ref(value), }
 }
 
 ///|
@@ -32,22 +32,22 @@ pub fn[T] StateRef::borrow(self : StateRef[T]) -> Ref[T] {
 }
 
 ///|
-pub impl[T] ToJson for StateRef[T] with to_json(_self) {
-  let empty_object : Map[String, Json] = {}
+pub impl[T] ToJson for StateRef[T] with fn to_json(_self) {
+  let empty_object : Map[String, Json] = Map([])
   Json::object(empty_object)
 }
 
 ///|
-pub impl[T : Default] @json.FromJson for StateRef[T] with from_json(
+pub impl[T : Default] @json.FromJson for StateRef[T] with fn from_json(
   _json,
   _path,
 ) {
-  StateRef::default()
+  Default::default()
 }
 
 ///|
 /// Show implementation - displays as StateRef(...) to avoid exposing internals
-pub impl[T : Show] Show for StateRef[T] with output(self, logger) {
+pub impl[T : Show] Show for StateRef[T] with fn output(self, logger) {
   logger.write_string("StateRef(")
   self.cell.val.output(logger)
   logger.write_string(")")

@@ -5,10 +5,11 @@ using @respo {type RespoStatesTree}
 using @node {text_node}
 
 ///|
-let next_task_name : String = "_RESPO_CONFIRM_NEXT_TASK"
+let confirm_next_task : Ref[(() -> Unit)?] = Ref(None)
 
 ///|
-/// options for confirm dialog
+/// Options for confirm dialog.
+#derive(Default)
 pub(all) struct ConfirmOptions {
   /// inline style for backdrop
   backdrop_style : @css.RespoStyle
@@ -16,9 +17,9 @@ pub(all) struct ConfirmOptions {
   card_style : @css.RespoStyle
   /// message to display
   text : String?
-  /// text on button
+  /// text on confirm button
   button_text : String?
-} derive(Default)
+}
 
 ///|
 let button_name : String = "dialog-button"
@@ -30,11 +31,7 @@ fn[T, G] comp_confirm_modal(
   on_confirm~ : (@node.DispatchFn[T]) -> Unit,
   on_close~ : (@node.DispatchFn[T]) -> Unit,
 ) -> @node.RespoNode[T, G] {
-
-  // effect 1
   let effect_focus_data : EffectFocus = { show, }
-
-  // effect 2
   let effect_modal_fade_data : EffectModalFade = { show, }
   @node.RespoComponent::named(
     "confirm-modal",
@@ -47,7 +44,7 @@ fn[T, G] comp_confirm_modal(
             if e is Click(original_event~, ..) {
               original_event.stop_propagation()
             }
-            let _v = on_close(dispatch)
+            on_close(dispatch)
           },
           [
             div(
@@ -57,23 +54,28 @@ fn[T, G] comp_confirm_modal(
                 if e is Click(original_event~, ..) {
                   original_event.stop_propagation()
                 }
-                ()
               },
               [
-                div([
-                  options.text.unwrap_or("Need confirmation...") |> text_node,
-                  space(height=8),
-                  div(class_name=ui_row_parted, [
-                    span([]),
-                    button(
-                      inner_text=options.button_text.unwrap_or("Confirm"),
-                      class_list=[ui_button, css_button, button_name],
-                      on_click=fn(_e, dispatch) {
-                        on_confirm(dispatch)
-                        on_close(dispatch)
-                      },
-                    ),
-                  ]),
+                div(class_name=css_dialog_message, [
+                  options.text.unwrap_or("Are you sure you want to continue?")
+                  |> text_node,
+                ]),
+                div(class_name=css_dialog_footer, [
+                  button(
+                    inner_text="Cancel",
+                    type_="button",
+                    class_name=ui_button,
+                    on_click=fn(_e, dispatch) { on_close(dispatch) },
+                  ),
+                  button(
+                    inner_text=options.button_text.unwrap_or("Confirm"),
+                    type_="button",
+                    class_list=[ui_button_primary, button_name],
+                    on_click=fn(_e, dispatch) {
+                      on_confirm(dispatch)
+                      on_close(dispatch)
+                    },
+                  ),
                 ]),
               ],
             ),
@@ -81,10 +83,7 @@ fn[T, G] comp_confirm_modal(
           ],
         )
       } else {
-        span(
-          // attrs=@node.respo_attrs(data_name="placeholder"),
-          [],
-        )
+        span([])
       },
     ]),
     effects=[effect_focus_data, effect_modal_fade_data],
@@ -92,13 +91,14 @@ fn[T, G] comp_confirm_modal(
 }
 
 ///|
+#derive(Default, ToJson, FromJson)
 struct ConfirmPluginState {
   show : Bool
   text : String?
-} derive(Default, ToJson, FromJson)
+}
 
 ///|
-/// Popup a confirmation dialog, confirm to process next task
+/// Popup a confirmation dialog; confirms to process next task.
 pub(all) struct ConfirmPlugin[T] {
   state : ConfirmPluginState
   options : ConfirmOptions
@@ -118,23 +118,19 @@ pub fn[T : @node.RespoAction, G] ConfirmPlugin::render(
     self.state.show,
     on_confirm=fn(dispatch) {
       on_confirm(dispatch)
-      let window_obj = @dom_ffi.window().to_js_object()
-      // TODO dirty global variable
-      let _task = window_obj.call_method_args(next_task_name, [])
-      dispatch.set_state(self.cursor, { show: false, text: self.state.text }) catch {
+      if confirm_next_task.val is Some(task) {
+        confirm_next_task.val = None
+        task()
+      }
+      dispatch.set_state(self.cursor, { show: false, text: self.state.text, }) catch {
         e => @dom_ffi.error_log("error: \{e}")
       }
-      // clean up leaked closure
-      let _ = window_obj.delete(next_task_name)
     },
     on_close=fn(dispatch) {
-      dispatch.set_state(self.cursor, { show: false, text: self.state.text }) catch {
+      confirm_next_task.val = None
+      dispatch.set_state(self.cursor, { show: false, text: self.state.text, }) catch {
         e => @dom_ffi.error_log("error: \{e}")
       }
-      // clean up leaked closure
-      let window = @dom_ffi.window()
-      let window_obj = window.to_js_object()
-      let _ = window_obj.delete(next_task_name)
     },
   )
 }
@@ -145,12 +141,8 @@ pub fn[T : @node.RespoAction] ConfirmPlugin::show(
   dispatch : @node.DispatchFn[T],
   next_task : () -> Unit,
 ) -> Unit raise @node.RespoCommonError {
-  let window_obj = @dom_ffi.window().to_js_object()
-  window_obj.set(
-    next_task_name,
-    @dom_ffi.JsFnObscure::from(next_task).to_obscure(),
-  )
-  dispatch.set_state(self.cursor, { show: true, text: self.state.text })
+  confirm_next_task.val = Some(next_task)
+  dispatch.set_state(self.cursor, { show: true, text: self.state.text, })
 }
 
 ///|
@@ -159,12 +151,11 @@ pub fn[T] ConfirmPlugin::new(
   options : ConfirmOptions,
   on_confirm : (@node.DispatchFn[T]) -> Unit,
 ) -> ConfirmPlugin[T] {
-  let instance : ConfirmPlugin[T] = {
+  {
     state: states.cast_branch(),
     options,
     text: None,
     cursor: states.path(),
     on_confirm,
   }
-  instance
 }

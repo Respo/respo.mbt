@@ -8,21 +8,73 @@ let app_store_key : String = "demo_respo_store"
 fn view(
   store : Store,
 ) -> RespoNode[ActionOp, GlobalEvent] raise RespoCommonError {
-  // @dom_ffi.log("Store to render: " + store.to_json().stringify(indent=2))
   let states = store.get_states()
-  div(
-    class_list=[@respo.ui_global, @respo.preset, style_container],
-    style=respo_style(padding=12 |> Px),
-    [
-      comp_counter(states.pick("counter"), store.counted),
-      space(height=80),
-      memo_comp_panel(states.pick("panel")),
-      comp_todolist(states.pick("todolist"), store.tasks),
-      comp_plugins_demo(states.pick("plugins-demo")),
-      space(height=40),
-      comp_shortcut_demo(states.pick("shortcut-demo")),
-    ],
+  let ctx = @respo.RespoContext::empty().provide(
+    @respo.theme_context_key,
+    store.theme,
   )
+  let is_dark = store.theme == @respo.Dark
+  div(class_list=[@respo.ui_global, @respo.preset, style_page], [
+    div(class_name=style_container, [
+      @respo_node.header(class_name=style_header, [
+        div([
+          @respo_node.h1(
+            style=respo_style(margin=0 |> Px, font_size=22, font_weight="700"),
+            ["Respo.mbt Showcase" |> text_node],
+          ),
+          div(
+            style=respo_style(font_size=13, color=Var("--respo-text-muted")),
+            [
+              "Immutable state-tree VDOM • Static CSS-in-JS • MoonBit 1.0"
+              |> text_node,
+            ],
+          ),
+        ]),
+        @respo.comp_switch(
+          checked=is_dark,
+          label=if is_dark { "Dark Mode" } else { "Light Mode" },
+          on_toggle=(_next, dispatch) => dispatch.run(ToggleTheme),
+        ),
+      ]),
+      @respo.comp_tabs(states.pick("main-tabs"), [
+        {
+          key: "overview",
+          label: "Counter & Todos",
+          render: fn() {
+            div(class_name=@respo.ui_column, style=respo_style(gap=16 |> Px), [
+              comp_counter(states.pick("counter"), store.counted),
+              comp_todolist(states.pick("todolist"), store.tasks),
+            ])
+          },
+        },
+        {
+          key: "dialogs",
+          label: "Dialogs & Shortcuts",
+          render: () => {
+            div(class_name=@respo.ui_column, style=respo_style(gap=16 |> Px), [
+              comp_plugins_demo(states.pick("plugins-demo")),
+              comp_shortcut_demo(states.pick("shortcut-demo")),
+            ])
+          },
+        },
+        {
+          key: "forms",
+          label: "Forms & Error Boundary",
+          render: fn() {
+            div(class_name=@respo.ui_column, style=respo_style(gap=16 |> Px), [
+              comp_form_showcase(states.pick("form-demo"), ctx),
+              comp_error_boundary_demo(states.pick("error-demo")),
+            ])
+          },
+        },
+        {
+          key: "css",
+          label: "Static CSS Inspector",
+          render: fn() { comp_static_css_inspector() },
+        },
+      ]),
+    ]),
+  ])
 }
 
 ///|
@@ -33,66 +85,38 @@ fn main {
     .query_selector(".app")
     .unwrap()
     .reinterpret_as_node()
+  let initial_store : Store = @respo.try_load_storage(app_store_key)
+  @respo.apply_theme_to_document(initial_store.theme)
   let app : @respo.RespoApp[Store] = {
-    store: Ref(@respo.try_load_storage(app_store_key)),
+    store: Ref(initial_store),
     mount_target,
     storage_key: app_store_key,
   }
   app.backup_model_beforeunload()
-  // @dom_ffi.log("store: " + app.store.val.to_json().stringify(indent=2))
-
-  // Store reference to current tree for global event handling
-  let current_tree : Ref[RespoNode[ActionOp, GlobalEvent]?] = Ref(None)
-
-  // Create action dispatch function
   let action_dispatch = fn(op : ActionOp) raise RespoCommonError {
-    @dom_ffi.log("[main] Action dispatched")
     if false {
       raise RespoCommonError("unreachable")
     }
     app.store.val = app.store.val.update(op)
-    @respo.mark_need_rerender() // Trigger re-render after state update
+    @respo.mark_need_rerender()
   }
-
-  // Create DispatchFn wrapper for global events
-  let dispatch_fn : DispatchFn[ActionOp] = DispatchFn(action_dispatch)
-  app.render_loop(
-    () => {
-      let tree = view(app.store.val)
-      current_tree.val = Some(tree) // Store current tree
-      tree
-    },
+  let dispatch_global = app.render_loop_with_global(
+    () => view(app.store.val),
     action_dispatch,
   )
-
-  // Setup global keyboard event listener
-  @dom_ffi.log("[main] Setting up keyboard event listener")
   add_keydown_listener(window.document(), fn(event) {
     let key = event.key()
-    @dom_ffi.log("[main] Keyboard event detected: \{key}")
-
-    // Get current tree and dispatch global event
-    match current_tree.val {
-      Some(tree) => {
-        @dom_ffi.log("[main] Dispatching global KeyPress event to tree")
-        @respo.dispatch_global_event(KeyPress(key), tree, dispatch_fn) catch {
-          e => @dom_ffi.error_log("[main] Error dispatching global event: \{e}")
-        }
-      }
-      None => @dom_ffi.warn_log("[main] No tree available for global event")
+    let ctrl = event.ctrl_key()
+    let meta = event.meta_key()
+    if (ctrl || meta) && (key == "k" || key == "K") {
+      event.prevent_default()
     }
+    dispatch_global(KeyPress(key, ctrl, meta))
   })
-  @dom_ffi.log("[main] Keyboard listener installed successfully!")
-  let dev_mode = @dom_ffi.new_url_search_params(window.location().search()).get(
-    "mode",
-  )
-  @dom_ffi.log("dev mode: " + dev_mode.to_string())
-  // @respo.set_debug_mode(true)
 }
 
 ///|
 /// Add keyboard event listener to Document
-/// This allows listening to keyboard events on the entire document
 pub extern "js" fn add_keydown_listener(
   doc : @dom_ffi.Document,
   f : (@dom_ffi.KeyboardEvent) -> Unit,
@@ -100,17 +124,69 @@ pub extern "js" fn add_keydown_listener(
   #| (doc, f) => { doc.addEventListener('keydown', f) }
 
 ///|
-/// generates class name, for example `example-name`, with css content
-/// ```css
-/// @media only screen and (max-width: 600px) {
-///  .example-name {
-///   background-color: hsl(0, 0%, 95%);
-/// }
-/// ```
+let style_page : String = static_style([
+  (
+    "&",
+    respo_style(
+      min_height=100 |> Vh,
+      background_color=Var("--respo-bg"),
+      color=Var("--respo-text"),
+      padding=24 |> Px,
+    ),
+  ),
+])
+
+///|
 let style_container : String = contained_static_style([
+  (
+    None,
+    "&",
+    respo_style(
+      max_width=860 |> Px,
+      margin_left=Auto,
+      margin_right=Auto,
+      display=Flex,
+      flex_direction=Column,
+      gap=18 |> Px,
+    ),
+  ),
   (
     Some("@media only screen and (max-width: 600px)"),
     "&",
-    respo_style(background_color=Hsl(0, 0, 95)),
+    respo_style(gap=12 |> Px),
+  ),
+])
+
+///|
+let style_header : String = static_style([
+  (
+    "&",
+    respo_style(
+      display=Flex,
+      flex_direction=Row,
+      justify_content=SpaceBetween,
+      align_items=Center,
+      flex_wrap=Wrap,
+      gap=12 |> Px,
+      padding_bottom=12 |> Px,
+      border_bottom=@css.CssBorder::new(
+        width=1,
+        style=Solid,
+        color=Var("--respo-border"),
+      ),
+    ),
+  ),
+])
+
+///|
+let style_section_title : String = static_style([
+  (
+    "&",
+    respo_style(
+      font_size=16,
+      font_weight="600",
+      margin_bottom=12 |> Px,
+      color=Var("--respo-text"),
+    ),
   ),
 ])

@@ -37,19 +37,19 @@ pub fn[Model : @json.FromJson + Default] try_load_storage(
         @json.from_json(j) catch {
           _e => {
             @dom_ffi.log("failed to parse storage: {_e}")
-            Model::default()
+            Default::default()
           }
         }
       } catch {
         _e => {
           @dom_ffi.log("failed to parse storage: {_e}")
-          Model::default()
+          Default::default()
         }
       }
     }
     None => {
       @dom_ffi.log("no storage")
-      Model::default()
+      Default::default()
     }
   }
 }
@@ -63,6 +63,35 @@ pub fn[Model : Eq, ActionOp, G] RespoApp::render_loop(
   let mount_target = self.mount_target
   render_node(mount_target, self.store, renderer, dispatch_action, Some(100)) catch {
     e => @dom_ffi.error_log(e.to_string())
+  }
+}
+
+///|
+/// Mounts the app and returns a `dispatch_global(event)` function that routes
+/// global events to all component listeners in the latest rendered tree.
+pub fn[Model : Eq, ActionOp, G] RespoApp::render_loop_with_global(
+  self : RespoApp[Model],
+  renderer : () -> @node.RespoNode[ActionOp, G] raise @node.RespoCommonError,
+  dispatch_action : (ActionOp) -> Unit raise @node.RespoCommonError,
+) -> (G) -> Unit {
+  let current_tree : Ref[@node.RespoNode[ActionOp, G]?] = Ref(None)
+  let dispatch_fn : @node.DispatchFn[ActionOp] = @node.DispatchFn::new(
+    dispatch_action,
+  )
+  self.render_loop(
+    fn() -> @node.RespoNode[ActionOp, G] raise @node.RespoCommonError {
+      let tree = renderer()
+      current_tree.val = Some(tree)
+      tree
+    },
+    dispatch_action,
+  )
+  fn(event : G) -> Unit {
+    if current_tree.val is Some(tree) {
+      dispatch_global_event(event, tree, dispatch_fn) catch {
+        e => @dom_ffi.error_log("dispatch_global_event: " + e.to_string())
+      }
+    }
   }
 }
 

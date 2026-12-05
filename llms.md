@@ -237,8 +237,21 @@ impl RespoEffect for TaskUpdateEffect with updated(_self, _el) {
 ### Styling
 
 - `respo_style(property=value, ...)` - Create inline styles
-- `static_style(rules)` - Generate scoped CSS class
-- `ui_button`, `ui_input`, `ui_global` - Pre-built UI styles
+- `static_style(rules)` / `contained_static_style(rules)` - Generate scoped static CSS classes (batched into a single `<style id="respo-static-styles">` tag and safe in non-browser/test environments)
+- `static_global_style(id, rules)` / `static_theme_vars(id, selector, vars)` / `static_keyframes(name, frames)` - Global rules, CSS variable design tokens, and `@keyframes`
+- `extract_static_css()` / `flush_static_styles()` / `static_style_count()` - Extract or inspect registered static CSS
+- `cx(items)` / `class_names(items)` - Conditional class-name composition helpers
+- `ui_button`, `ui_button_primary`, `ui_button_danger`, `ui_button_ghost`, `ui_input`, `ui_textarea`, `ui_select`, `ui_card`, `ui_badge`, `ui_divider`, `ui_global` - Theme-aware pre-built UI styles
+
+### State-Tree & React-Inspired Utilities
+
+- `states.pick_path(segments)`, `states.has_state()`, `states.local_pair_with(init)`, `states.remove_branch(name)`, `states.prune_branches(keep)`
+- `dispatch.update_state(cursor, current, updater)`
+- `RespoContext` / `ContextKey::new(default)` / `theme_context_key` / `apply_theme_to_document(mode)` - Immutable typed context propagation
+- `fn_effect(deps~, mounted?, before_update?, updated?, before_unmount?)`, `DomRef`, `bind_dom_ref`, `effect_auto_focus` - Declarative effects and DOM refs
+- `comp_error_boundary(fallback~, render)` - Catch `RespoCommonError` during subtree rendering
+- `comp_tabs`, `comp_switch`, and dialog plugins (`AlertPlugin`, `ConfirmPlugin`, `PromptPlugin`, `ModalPlugin`, `DrawerPlugin`, `ToastPlugin`)
+- Form & semantic elements: `form`, `label`, `select`, `option`, `checkbox`, `progress`, `ul`, `ol`, `table`, `header`, `footer`, `nav`, `section`, `when_node`, `maybe_node`, `empty_node`, `compact_children`
 
 ## Best Practices
 

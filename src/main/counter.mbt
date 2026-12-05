@@ -8,7 +8,6 @@ using @respo_node {
   div,
   input,
   button,
-  space,
   static_style,
   span,
   respo_attrs,
@@ -18,74 +17,102 @@ using @respo_node {
 using @css {respo_style}
 
 ///|
+#derive(Default, ToJson, FromJson)
 struct CounterState {
-  counted : Int
-} derive(Default, ToJson, FromJson)
+  counted : Int32
+}
+
+///|
+fn clamp_font_size(counted : Int32) -> UInt32 {
+  let raw = counted + 16
+  if raw < 12 {
+    12U
+  } else if raw > 44 {
+    44U
+  } else {
+    raw.reinterpret_as_uint()
+  }
+}
 
 ///|
 fn comp_counter(
   states : RespoStatesTree,
-  global_counted : Int,
+  global_counted : Int32,
 ) -> RespoNode[ActionOp, GlobalEvent] {
   let ((state : CounterState), cursor) = states.local_pair()
   let counted = state.counted
   div(
-    attrs={
-      let t = respo_attrs()
-      t.set("data-comp", "counter")
-      t
-    },
+    class_name=@respo.ui_card,
+    attrs=respo_attrs(data=Map([("comp", "counter")])),
     [
-      div([
+      div(class_name=style_section_title, ["State Tree Counter" |> text_node]),
+      div(class_name=@respo.ui_row_wrap, [
         button(
-          inner_text="demo inc",
-          class_name=@respo.ui_button,
-          style=respo_style(margin=4 |> Px),
+          inner_text="+1 Increment",
+          type_="button",
+          class_name=@respo.ui_button_primary,
           on_click=(e, dispatch) => {
-            @dom_ffi.warn_log("inc click: \{e}")
             if e is Click(original_event~, ..) {
               original_event.prevent_default()
             }
             dispatch.run(Increment)
-            dispatch.set_state(cursor, { counted: state.counted + 1 })
+            dispatch.update_state(cursor, state, fn(s) {
+              { counted: s.counted + 1, }
+            })
           },
         ),
         button(
-          inner_text="demo dec",
+          inner_text="-1 Decrement",
+          type_="button",
           class_name=@respo.ui_button,
-          style=respo_style(margin=4 |> Px),
-          on_click=(e, dispatch) => {
-            @dom_ffi.warn_log("dec click: \{e}")
+          on_click=(_e, dispatch) => {
             dispatch.run(Decrement)
-            dispatch.set_state(cursor, { counted: state.counted - 1 })
+            dispatch.update_state(cursor, state, fn(s) {
+              { counted: s.counted - 1, }
+            })
           },
         ),
         button(
-          inner_text="demo inc twice",
+          inner_text="+2 Inc Twice",
+          type_="button",
           class_name=@respo.ui_button,
-          style=respo_style(margin=4 |> Px),
-          on_click=(e, dispatch) => {
-            @dom_ffi.warn_log("twice click: \{e}")
+          on_click=(_e, dispatch) => {
             dispatch.run(IncTwice)
-            dispatch.set_state(cursor, { counted: state.counted + 2 })
+            dispatch.update_state(cursor, state, fn(s) {
+              { counted: s.counted + 2, }
+            })
           },
+        ),
+        button(
+          inner_text="Reset Local",
+          type_="button",
+          class_name=@respo.ui_button_ghost,
+          on_click=(_e, dispatch) => dispatch.empty_state(cursor),
         ),
       ]),
-      div([
+      div(style=respo_style(margin_top=14 |> Px), [
         text_node(
-          "value is: \{counted}",
+          "Local count: \{counted}",
           style=respo_style(
-            color=Hsluv(270, 100, 40),
-            font_family="Menlo",
-            font_size=counted.reinterpret_as_uint() + 10,
+            color=Var("--respo-primary"),
+            font_family=@respo.code_fonts,
+            font_size=clamp_font_size(counted),
+            font_weight="600",
           ),
         ),
       ]),
-      div([
-        "local state: \{counted}" |> text_node,
-        @respo_node.br(),
-        "global state: \{global_counted}" |> text_node,
-      ]),
+      div(
+        class_name=@respo.ui_row_wrap,
+        style=respo_style(margin_top=10 |> Px),
+        [
+          span(class_name=@respo.ui_badge, inner_text="Local: \{counted}", []),
+          span(
+            class_name=@respo.ui_badge,
+            inner_text="Global: \{global_counted}",
+            [],
+          ),
+        ],
+      ),
     ],
   )
 }

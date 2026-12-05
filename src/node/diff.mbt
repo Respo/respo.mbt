@@ -4,7 +4,7 @@ pub fn[T, G] diff_tree(
   new_tree : RespoNode[T, G],
   old_tree : RespoNode[T, G],
   coord : @immut/vector.Vector[RespoCoord],
-  dom_path : @immut/vector.Vector[UInt],
+  dom_path : @immut/vector.Vector[UInt32],
   changes : Ref[Array[DomChange[T, G]]],
 ) -> Unit raise RespoCommonError {
   if physical_equal(new_tree, old_tree) {
@@ -17,10 +17,10 @@ pub fn[T, G] diff_tree(
       if name == name_old {
         let next_coord = coord.push(Comp(name))
         diff_tree(new_child, old_child, next_coord, dom_path, changes)
-        let skipped : @hashset.HashSet[Int] = @hashset.HashSet([])
+        let skipped : @hashset.HashSet[Int32] = @hashset.HashSet([])
         for idx, effect in effects {
           match old_effects.get(idx) {
-            Some(old_effect) => if effect == old_effect { skipped.add(idx) }
+            Some(old_effect) => if effect == old_effect { skipped.insert(idx) }
             None => ()
           }
         }
@@ -45,8 +45,8 @@ pub fn[T, G] diff_tree(
           BeforeUnmount,
           changes,
         )
-        // crate::util::log!("compare elements: {:?} {:?}", new_child, old_child);
-        changes.val.push(ReplaceElement(coord~, dom_path~, node=new_child))
+        // Preserve the Component wrapper so build_dom_tree records Comp(name) in coord
+        changes.val.push(ReplaceElement(coord~, dom_path~, node=new_tree))
         collect_effects_outside_in_as(
           new_tree,
           coord,
@@ -79,7 +79,7 @@ pub fn[T, G] diff_tree(
       collect_effects_outside_in_as(new_tree, coord, dom_path, Mounted, changes)
     }
     (Element(left) as a, Element(right)) => {
-      let { name, attrs, style, event, children } = left
+      let { name, attrs, style, event, children, } = left
       let {
         name: old_name,
         attrs: old_attrs,
@@ -104,7 +104,7 @@ pub fn[T, G] diff_tree(
           changes,
         )
       } else {
-        let reset_inner = @ref.new(false)
+        let reset_inner = Ref(false)
         diff_attrs(attrs, old_attrs, coord, dom_path, changes, reset_inner)
         diff_style(
           Map::from_array(style.0),
@@ -130,11 +130,11 @@ fn[T, G] diff_attrs(
   new_attrs : Map[String, String],
   old_attrs : Map[String, String],
   coord : @immut/vector.Vector[RespoCoord],
-  dom_path : @immut/vector.Vector[UInt],
+  dom_path : @immut/vector.Vector[UInt32],
   changes : Ref[Array[DomChange[T, G]]],
   reset_inner : Ref[Bool],
 ) -> Unit {
-  let added : Map[String, String] = {}
+  let added : Map[String, String] = Map([])
   let removed : @hashset.HashSet[String] = @hashset.HashSet([])
   for pair in new_attrs.iter() {
     let (key, value) = pair
@@ -155,7 +155,7 @@ fn[T, G] diff_attrs(
   for pair in old_attrs.iter() {
     let (key, _) = pair
     if !new_attrs.contains(key) {
-      removed.add(key)
+      removed.insert(key)
       if inner_changed(key) {
         reset_inner.val = true
       }
@@ -177,10 +177,10 @@ fn[T, G] diff_style(
   new_style : Map[String, String],
   old_style : Map[String, String],
   coord : @immut/vector.Vector[RespoCoord],
-  dom_path : @immut/vector.Vector[UInt],
+  dom_path : @immut/vector.Vector[UInt32],
   changes : Ref[Array[DomChange[T, G]]],
 ) -> Unit {
-  let added : Map[String, String] = {}
+  let added : Map[String, String] = Map([])
   let removed : @hashset.HashSet[String] = @hashset.HashSet([])
   for pair in new_style {
     let (key, value) = pair
@@ -195,7 +195,7 @@ fn[T, G] diff_style(
   for pair in old_style {
     let (key, _) = pair
     if !new_style.contains(key) {
-      removed.add(key)
+      removed.insert(key)
     }
   }
   if !added.is_empty() || !removed.is_empty() {
@@ -208,7 +208,7 @@ fn[T, U, G] diff_event(
   new_event : Map[RespoEventType, U],
   old_event : Map[RespoEventType, U],
   coord : @immut/vector.Vector[RespoCoord],
-  dom_path : @immut/vector.Vector[UInt],
+  dom_path : @immut/vector.Vector[UInt32],
   changes : Ref[Array[DomChange[T, G]]],
 ) -> Unit {
   let new_keys = @hashset.from_array(
@@ -234,13 +234,21 @@ fn[T, G] diff_children(
   new_children : Array[(RespoIndexKey, RespoNode[T, G])],
   old_children : Array[(RespoIndexKey, RespoNode[T, G])],
   coord : @immut/vector.Vector[RespoCoord],
-  dom_path : @immut/vector.Vector[UInt],
+  dom_path : @immut/vector.Vector[UInt32],
   changes : Ref[Array[DomChange[T, G]]],
 ) -> Unit raise RespoCommonError {
-  let mut cursor : UInt = 0
-  let operations : Ref[Array[ChildDomOp[T, G]]] = @ref.new([])
-  let mut new_tracking_pointer : Int = 0
-  let mut old_tracking_pointer : Int = 0
+  let mut cursor : UInt32 = 0
+  let operations : Ref[Array[ChildDomOp[T, G]]] = Ref([])
+  let mut new_tracking_pointer : Int32 = 0
+  let mut old_tracking_pointer : Int32 = 0
+  let old_key_last_idx : Map[RespoIndexKey, Int32] = Map([])
+  for idx, entry in old_children {
+    old_key_last_idx.set(entry.0, idx)
+  }
+  let new_key_last_idx : Map[RespoIndexKey, Int32] = Map([])
+  for idx, entry in new_children {
+    new_key_last_idx.set(entry.0, idx)
+  }
   for ;; {
     if new_tracking_pointer >= new_children.length() {
       if old_tracking_pointer >= old_children.length() {
@@ -276,6 +284,7 @@ fn[T, G] diff_children(
         Mounted,
         operations,
       )
+      cursor += 1
       new_tracking_pointer += 1
     } else {
       let new_entry = new_children[new_tracking_pointer]
@@ -287,11 +296,9 @@ fn[T, G] diff_children(
         cursor += 1
         new_tracking_pointer += 1
         old_tracking_pointer += 1
-      } else if Some(new_entry.0) ==
-        old_children.get(old_tracking_pointer + 1).map(fst) ||
-        Some(new_entry.0) == old_children.get(old_tracking_pointer + 2).map(fst) ||
-        Some(new_entry.0) == old_children.get(old_tracking_pointer + 3).map(fst) {
-        // look ahead for 3 entries, if still not found, regards this as a remove
+      } else if old_key_last_idx.get(new_entry.0) is Some(found_old_idx) &&
+        found_old_idx > old_tracking_pointer {
+        // new_entry exists later in old_children: remove current old_entry
         let child_coord = @immut/vector.from_array([Key(old_entry.0)])
         let child_dom_path = @immut/vector.from_array([cursor])
         nested_effects_inside_out_as(
@@ -303,10 +310,9 @@ fn[T, G] diff_children(
         )
         operations.val.push(RemoveAt(cursor))
         old_tracking_pointer += 1
-      } else if Some(old_entry.0) ==
-        new_children.get(new_tracking_pointer + 1).map(fst) ||
-        Some(old_entry.0) == new_children.get(new_tracking_pointer + 2).map(fst) ||
-        Some(old_entry.0) == new_children.get(new_tracking_pointer + 3).map(fst) {
+      } else if new_key_last_idx.get(old_entry.0) is Some(found_new_idx) &&
+        found_new_idx > new_tracking_pointer {
+        // old_entry exists later in new_children: insert current new_entry
         if cursor == 0 {
           operations.val.push(Prepend(new_entry.0, new_entry.1))
         } else {
@@ -365,7 +371,7 @@ fn[T, G] diff_children(
 pub fn[T, G] collect_effects_outside_in_as(
   tree : RespoNode[T, G],
   coord : @immut/vector.Vector[RespoCoord],
-  dom_path : @immut/vector.Vector[UInt],
+  dom_path : @immut/vector.Vector[UInt32],
   effect_type : RespoEffectType,
   changes : Ref[Array[DomChange[T, G]]],
 ) -> Unit raise RespoCommonError {
@@ -407,7 +413,7 @@ pub fn[T, G] collect_effects_outside_in_as(
 pub fn[T, G] collect_effects_inside_out_as(
   tree : RespoNode[T, G],
   coord : @immut/vector.Vector[RespoCoord],
-  dom_path : @immut/vector.Vector[UInt],
+  dom_path : @immut/vector.Vector[UInt32],
   effect_type : RespoEffectType,
   changes : Ref[Array[DomChange[T, G]]],
 ) -> Unit raise RespoCommonError {
@@ -451,7 +457,7 @@ pub fn[T, G] collect_effects_inside_out_as(
 fn[T, G] nested_effects_outside_in_as(
   tree : RespoNode[T, G],
   coord : @immut/vector.Vector[RespoCoord],
-  dom_path : @immut/vector.Vector[UInt],
+  dom_path : @immut/vector.Vector[UInt32],
   effect_type : RespoEffectType,
   operations : Ref[Array[ChildDomOp[T, G]]],
 ) -> Unit raise RespoCommonError {
@@ -475,11 +481,12 @@ fn[T, G] nested_effects_outside_in_as(
     }
     Element(left) => {
       let { children, .. } = left
-      for pair in children {
+      for idx, pair in children {
         let (k, child) = pair
         let next_coord = coord.push(Key(k))
+        let next_dom_path = dom_path.push(idx.reinterpret_as_uint())
         nested_effects_outside_in_as(
-          child, next_coord, dom_path, effect_type, operations,
+          child, next_coord, next_dom_path, effect_type, operations,
         )
       }
     }
@@ -492,7 +499,7 @@ fn[T, G] nested_effects_outside_in_as(
 fn[T, G] nested_effects_inside_out_as(
   tree : RespoNode[T, G],
   coord : @immut/vector.Vector[RespoCoord],
-  dom_path : @immut/vector.Vector[UInt],
+  dom_path : @immut/vector.Vector[UInt32],
   effect_type : RespoEffectType,
   operations : Ref[Array[ChildDomOp[T, G]]],
 ) -> Unit raise RespoCommonError {
@@ -516,18 +523,14 @@ fn[T, G] nested_effects_inside_out_as(
     }
     Element(left) => {
       let { children, .. } = left
-      for pair in children {
+      for idx, pair in children {
         let (k, child) = pair
         let next_coord = coord.push(Key(k))
+        let next_dom_path = dom_path.push(idx.reinterpret_as_uint())
         nested_effects_inside_out_as(
-          child, next_coord, dom_path, effect_type, operations,
+          child, next_coord, next_dom_path, effect_type, operations,
         )
       }
     }
   }
-}
-
-///|
-fn[T, U] fst(pair : (T, U)) -> T {
-  pair.0
 }

@@ -1,17 +1,19 @@
 ///|
+#derive(Hash, Eq, ToJson, FromJson, Default)
 struct TaskState {
   draft : String
   internel : @respo.StateRef[String]
-} derive(Hash, Eq, ToJson, FromJson, Default)
+}
 
 ///|
+#derive(Hash, Eq, Default, ToJson, FromJson)
 struct TaskUpdateEffect {
   task : Task
-} derive(Hash, Eq, Default, ToJson, FromJson)
+}
 
 ///|
-impl RespoEffect for TaskUpdateEffect with updated(_self, _el) {
-  @dom_ffi.log("task updated")
+impl RespoEffect for TaskUpdateEffect with fn updated(_self, _el) {
+  @respo.debug_log("task updated")
 }
 
 ///|
@@ -19,14 +21,12 @@ fn comp_task(
   states : RespoStatesTree,
   task : Task,
 ) -> RespoNode[ActionOp, GlobalEvent] {
-  @dom_ffi.log("calling task function")
   let task_id = task.id
   let ((state : TaskState), cursor) = states.local_pair()
   let on_toggle = fn(
     _e : RespoEvent,
     dispatch : DispatchFn[ActionOp],
   ) -> Unit raise RespoCommonError {
-    @dom_ffi.log("TOGGLE TASK \{task_id}")
     dispatch.run(ToggleTask(task_id))
   }
   let on_input = fn(
@@ -42,57 +42,68 @@ fn comp_task(
   }
   let tid = task_id
   let on_remove = fn(
-    e : RespoEvent,
-    dispatch : DispatchFn[ActionOp],
-  ) -> Unit raise RespoCommonError {
-    @dom_ffi.log("remove button {}" + e.to_string())
-    dispatch.run(RemoveTask(tid))
-  }
-  let on_update = fn(
     _e : RespoEvent,
     dispatch : DispatchFn[ActionOp],
   ) -> Unit raise RespoCommonError {
-    dispatch.run(UpdateTask(tid, state.draft))
-    // dispatch.run_empty_state(&cursor)?;
-    dispatch.empty_state(cursor)
+    dispatch.run(RemoveTask(tid))
   }
-
-  // define effect
+  let on_update = fn(
+    dispatch : DispatchFn[ActionOp],
+  ) -> Unit raise RespoCommonError {
+    let trimmed = state.draft.trim(char_set=" ").to_owned()
+    if !trimmed.is_empty() {
+      dispatch.run(UpdateTask(tid, trimmed))
+      dispatch.empty_state(cursor)
+    }
+  }
   let effect_state : TaskUpdateEffect = { task, }
-
-  // return component
   RespoComponent::named(
     "task",
     effects=[effect_state],
     div(class_list=[@respo.ui_row_middle, style_task_container], [
+      @respo_node.checkbox(
+        checked=task.done,
+        on_change=on_toggle,
+        style=respo_style(width=18 |> Px, height=18 |> Px, cursor=Pointer),
+      ),
       div(
-        class_name=style_done_button,
+        class_name=style_task_text,
         style=if task.done {
-          respo_style(background_color=Blue)
+          respo_style(
+            text_decoration=LineThrough,
+            color=Var("--respo-text-muted"),
+          )
         } else {
-          respo_style()
+          respo_style(text_decoration=None, color=Var("--respo-text"))
         },
-        on_click=on_toggle,
+        attrs=respo_attrs(inner_text=task.content),
         [],
       ),
-      div(attrs=respo_attrs(inner_text=task.content), []),
-      span(
-        class_list=[@respo.ui_center, style_remove_button],
-        on_click=on_remove,
-        [],
-      ),
-      div(style=respo_style(margin_left=20 |> Px), []),
       input(
         class_name=@respo.ui_input,
         value=state.draft,
-        placeholder="something to update...",
+        placeholder="Rename task...",
         on_input~,
+        on_keydown=(e, dispatch) => {
+          if e is Keyboard(key~, original_event~, ..) && key == "Enter" {
+            original_event.prevent_default()
+            on_update(dispatch)
+          }
+        },
       ),
-      space(width=8),
       button(
         inner_text="Update",
+        type_="button",
         class_name=@respo.ui_button,
-        on_click=on_update,
+        disabled=state.draft.trim(char_set=" ").to_owned().is_empty(),
+        on_click=(_e, dispatch) => on_update(dispatch),
+      ),
+      button(
+        inner_text="×",
+        type_="button",
+        class_name=style_remove_button,
+        attrs=Map([("aria-label", "Remove task")]),
+        on_click=on_remove,
       ),
     ]),
   ).to_node()
@@ -100,21 +111,26 @@ fn comp_task(
 
 ///|
 let style_task_container : String = static_style([
-  ("&", respo_style(margin=4 |> Px, background_color=Hsl(200, 90, 96))),
-])
-
-///|
-let style_done_button : String = static_style([
   (
     "&",
     respo_style(
-      width=24 |> Px,
-      height=24 |> Px,
-      margin=4 |> Px,
-      cursor=Pointer,
-      background_color=Hsl(20, 90, 70),
+      gap=10 |> Px,
+      padding=10 |> Px,
+      margin_top=8 |> Px,
+      border_radius=8,
+      border=@css.CssBorder::new(
+        width=1,
+        style=Solid,
+        color=Var("--respo-border"),
+      ),
+      background_color=Var("--respo-surface-subtle"),
     ),
   ),
+])
+
+///|
+let style_task_text : String = static_style([
+  ("&", respo_style(flex=1, font_size=14, word_break=BreakWord)),
 ])
 
 ///|
@@ -122,13 +138,26 @@ let style_remove_button : String = static_style([
   (
     "&",
     respo_style(
-      width=16 |> Px,
-      height=16 |> Px,
-      margin=4 |> Px,
+      display=InlineFlex,
+      align_items=Center,
+      justify_content=Center,
+      width=28 |> Px,
+      height=28 |> Px,
+      border_radius=6,
+      border=@css.CssBorder::new(width=0, style=Solid, color=Transparent),
+      background_color=Transparent,
+      color=Var("--respo-text-muted"),
+      font_size=18,
       cursor=Pointer,
-      margin_left=16 |> Px,
-      color=Hsl(0, 90, 90),
+      padding=0 |> Px,
+      transition="background-color 150ms ease, color 150ms ease",
     ),
   ),
-  ("$0:hover", respo_style(color=Hsl(0, 90, 80))),
+  (
+    "&:hover",
+    respo_style(
+      color=Var("--respo-danger"),
+      background_color=Var("--respo-surface"),
+    ),
+  ),
 ])
