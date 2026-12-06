@@ -33,7 +33,12 @@ struct ToastPluginState {
 }
 
 ///|
-let active_toast_timer : Ref[Int32?] = Ref(None)
+let active_toast_timers : Map[String, Int32] = Map([])
+
+///|
+fn toast_cursor_key(cursor : @node.RespoCursor[ToastPluginState]) -> String {
+  cursor.cursor.join("/")
+}
 
 ///|
 /// State-tree backed floating toast notification plugin.
@@ -58,23 +63,24 @@ pub fn[T : @node.RespoAction] ToastPlugin::show(
   message : String,
   tone~ : ToastTone = Info,
 ) -> Unit raise @node.RespoCommonError {
-  if active_toast_timer.val is Some(tid) {
+  let timer_key = toast_cursor_key(self.cursor)
+  if active_toast_timers.get(timer_key) is Some(tid) {
     @dom_ffi.clear_timeout(tid)
-    active_toast_timer.val = None
+    active_toast_timers.remove(timer_key)
   }
   dispatch.set_state(self.cursor, { show: true, message, tone, })
   if self.options.duration_ms > 0U {
     let cursor = self.cursor
     let tid = @dom_ffi.set_timeout(
       fn() {
-        active_toast_timer.val = None
+        active_toast_timers.remove(timer_key)
         dispatch.set_state(cursor, { show: false, message, tone, }) catch {
           e => @dom_ffi.error_log("toast auto-close: " + e.to_string())
         }
       },
       self.options.duration_ms,
     )
-    active_toast_timer.val = Some(tid)
+    active_toast_timers.set(timer_key, tid)
   }
 }
 
@@ -83,9 +89,10 @@ pub fn[T : @node.RespoAction] ToastPlugin::close(
   self : ToastPlugin,
   dispatch : @node.DispatchFn[T],
 ) -> Unit raise @node.RespoCommonError {
-  if active_toast_timer.val is Some(tid) {
+  let timer_key = toast_cursor_key(self.cursor)
+  if active_toast_timers.get(timer_key) is Some(tid) {
     @dom_ffi.clear_timeout(tid)
-    active_toast_timer.val = None
+    active_toast_timers.remove(timer_key)
   }
   dispatch.set_state(self.cursor, { ..self.state, show: false, })
 }

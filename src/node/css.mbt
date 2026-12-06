@@ -13,10 +13,17 @@ extern "js" fn is_browser_dom_available() -> Bool =
   #| () => typeof document !== "undefined" && document !== null && document.head != null
 
 ///|
-extern "js" fn has_preloaded_static_css() -> Bool =
-  #| () => {
+extern "js" fn preloaded_css_contains_id(id : String) -> Bool =
+  #| (id) => {
   #|   if (typeof document === "undefined" || !document || !document.head) return false;
-  #|   return document.querySelector('style[data-respo-static="preloaded"]') !== null;
+  #|   const sheets = document.querySelectorAll('style[data-respo-static="preloaded"]');
+  #|   if (!sheets || sheets.length === 0) return false;
+  #|   const marker = "/* " + id + " */";
+  #|   for (let i = 0; i < sheets.length; i++) {
+  #|     const text = sheets[i].textContent || "";
+  #|     if (text.indexOf(marker) !== -1) return true;
+  #|   }
+  #|   return false;
   #| }
 
 ///|
@@ -60,7 +67,7 @@ fn register_static_css(id : String, css_text : String) -> Unit {
   }
   class_name_in_tags.insert(id)
   static_style_registry.push((id, css_text))
-  if is_browser_dom_available() && !has_preloaded_static_css() {
+  if is_browser_dom_available() && !preloaded_css_contains_id(id) {
     append_to_shared_style_tag(static_style_tag_id, css_text)
   }
 }
@@ -115,7 +122,17 @@ fn gen_class_name_from_loc(loc : SourceLoc) -> String {
             .replace_all(old=".mbt", new="")
             .replace_all(old=".", new="_")
           let line = start_line.to_int().to_string()
-          pkg_clean + "_" + file_clean + "_" + line
+          match obj.get("start_column") {
+            Some(Number(start_col, ..)) =>
+              pkg_clean +
+              "_" +
+              file_clean +
+              "_" +
+              line +
+              "_" +
+              start_col.to_int().to_string()
+            _ => pkg_clean + "_" + file_clean + "_" + line
+          }
         }
         _ => gen_class_name_from_loc_fallback(loc)
       }

@@ -1,5 +1,17 @@
 ///|
-let prompt_next_task : Ref[((String) -> Unit)?] = Ref(None)
+let prompt_next_tasks : Map[String, (String) -> Unit] = Map([])
+
+///|
+fn prompt_cursor_key(cursor : @node.RespoCursor[PromptPluginState]) -> String {
+  cursor.cursor.join("/")
+}
+
+///|
+extern "js" fn keyboard_event_target_value(
+  e : @dom_ffi.KeyboardEvent,
+  fallback : String,
+) -> String =
+  #| (e, fallback) => (e && e.target && typeof e.target.value === 'string') ? e.target.value : fallback
 
 ///|
 /// Options for prompt dialog.
@@ -99,15 +111,20 @@ fn[T : @node.RespoAction, G] comp_prompt_modal(
     e : @node.RespoEvent,
     dispatch : @node.DispatchFn[T],
   ) -> Unit raise @node.RespoCommonError {
-    if e is Keyboard(key~, ctrl_key~, meta_key~, original_event~, ..) {
+    if e is Keyboard(key~, key_code~, ctrl_key~, meta_key~, original_event~, ..) {
       let should_submit = if options.multilines {
         key == "Enter" && (ctrl_key || meta_key)
       } else {
         key == "Enter"
       }
-      if should_submit {
+      // Ignore Enter used to confirm IME composition (keyCode 229)
+      if should_submit && key_code != 229U {
         original_event.prevent_default()
-        check_submit(state.draft, dispatch)
+        let live_value = keyboard_event_target_value(
+          original_event,
+          state.draft,
+        )
+        check_submit(live_value, dispatch)
       }
     }
   }
@@ -243,20 +260,21 @@ pub fn[T : @node.RespoAction, G] PromptPlugin::render(
   self : PromptPlugin[T],
 ) -> @node.RespoNode[T, G] {
   let on_submit = self.on_submit
+  let task_key = prompt_cursor_key(self.cursor)
   comp_prompt_modal(
     states=self.states.pick("plugin"),
     options=self.options,
     show=self.state.show,
     on_submit=(content, dispatch) => {
       on_submit(content, dispatch)
-      if prompt_next_task.val is Some(task) {
-        prompt_next_task.val = None
+      if prompt_next_tasks.get(task_key) is Some(task) {
+        prompt_next_tasks.remove(task_key)
         task(content)
       }
       dispatch.set_state(self.cursor, { show: false, text: self.state.text, })
     },
     on_close=fn(dispatch) -> Unit {
-      prompt_next_task.val = None
+      prompt_next_tasks.remove(task_key)
       let s : PromptPluginState = { show: false, text: self.state.text, }
       dispatch.set_state(self.cursor, s) catch {
         e => @dom_ffi.error_log("error: " + e.to_string())
@@ -271,7 +289,7 @@ pub fn[T : @node.RespoAction] PromptPlugin::show(
   dispatch : @node.DispatchFn[T],
   next_task : (String) -> Unit,
 ) -> Unit raise @node.RespoCommonError {
-  prompt_next_task.val = Some(next_task)
+  prompt_next_tasks.set(prompt_cursor_key(self.cursor), next_task)
   dispatch.set_state(self.cursor, { show: true, text: self.state.text, })
 }
 
@@ -280,7 +298,7 @@ pub fn[T : @node.RespoAction] PromptPlugin::close(
   self : PromptPlugin[T],
   dispatch : @node.DispatchFn[T],
 ) -> Unit raise @node.RespoCommonError {
-  prompt_next_task.val = None
+  prompt_next_tasks.remove(prompt_cursor_key(self.cursor))
   dispatch.set_state(self.cursor, { show: false, text: self.text, })
 }
 

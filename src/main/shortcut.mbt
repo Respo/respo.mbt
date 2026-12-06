@@ -39,8 +39,9 @@ fn comp_shortcut_demo(
     tree,
     listeners=Some(fn(event : GlobalEvent, dispatch : DispatchFn[ActionOp]) {
       match event {
-        KeyPress(key, ctrl, meta) =>
+        KeyPress(key, ctrl, meta, original_event) =>
           if (ctrl || meta) && (key == "k" || key == "K") {
+            original_event.prevent_default()
             dispatch.set_state(cursor, {
               message: "Shortcut triggered! (Ctrl/Cmd + \{key})",
               triggered: true,

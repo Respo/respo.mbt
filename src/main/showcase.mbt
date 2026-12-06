@@ -20,6 +20,7 @@ fn comp_form_showcase(
       submitted_summary: "",
     }
   })
+  let latest_state : Ref[FormDemoState] = Ref(state)
   let current_theme = ctx.read(@respo.theme_context_key)
   div(class_name=@respo.ui_card, [
     div(class_name=style_section_title, [
@@ -30,10 +31,13 @@ fn comp_form_showcase(
         if e is Submit(original_event~) {
           original_event.prevent_default()
         }
-        dispatch.set_state(cursor, {
-          ..state,
-          submitted_summary: "Role=\{state.role}, Newsletter=\{state.newsletter}, Alerts=\{state.notifications}, Theme=\{current_theme}",
-        })
+        let s = latest_state.val
+        let next : FormDemoState = {
+          ..s,
+          submitted_summary: "Role=\{s.role}, Newsletter=\{s.newsletter}, Alerts=\{s.notifications}, Theme=\{current_theme}",
+        }
+        latest_state.val = next
+        dispatch.set_state(cursor, next)
       },
       [
         div(class_name=@respo.ui_column, style=respo_style(gap=12 |> Px), [
@@ -52,7 +56,12 @@ fn comp_form_showcase(
                 value=state.role,
                 on_change=(e, dispatch) => {
                   if e is Input(value~, ..) {
-                    dispatch.set_state(cursor, { ..state, role: value, })
+                    let next : FormDemoState = {
+                      ..latest_state.val,
+                      role: value,
+                    }
+                    latest_state.val = next
+                    dispatch.set_state(cursor, next)
                   }
                 },
                 [
@@ -81,7 +90,12 @@ fn comp_form_showcase(
                   dispatch,
                 ) => {
                   if e is Check(checked~, ..) {
-                    dispatch.set_state(cursor, { ..state, newsletter: checked, })
+                    let next : FormDemoState = {
+                      ..latest_state.val,
+                      newsletter: checked,
+                    }
+                    latest_state.val = next
+                    dispatch.set_state(cursor, next)
                   }
                 }),
                 "Subscribe to newsletter" |> text_node,
@@ -91,7 +105,12 @@ fn comp_form_showcase(
               checked=state.notifications,
               label="Enable notifications",
               on_toggle=(next_val, dispatch) => {
-                dispatch.set_state(cursor, { ..state, notifications: next_val, })
+                let next : FormDemoState = {
+                  ..latest_state.val,
+                  notifications: next_val,
+                }
+                latest_state.val = next
+                dispatch.set_state(cursor, next)
               },
             ),
           ]),

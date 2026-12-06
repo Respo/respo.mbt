@@ -28,11 +28,17 @@ pub fn[T : @node.RespoAction, G] comp_tabs(
   let ((state : TabsState), cursor) = states.local_pair_with(fn() {
     { active_key: fallback_key, }
   })
-  let current_key = if state.active_key.is_empty() {
-    fallback_key
-  } else {
-    state.active_key
+  let mut has_stored_key = false
+  if !state.active_key.is_empty() {
+    for item in items {
+      if item.key == state.active_key {
+        has_stored_key = true
+        break
+      }
+    }
   }
+  let current_key = if has_stored_key { state.active_key } else { fallback_key }
+  let id_prefix = "respo-tabs-" + states.cursor.to_array().join("-")
   let tab_buttons : Array[@node.RespoNode[T, G]] = []
   let mut active_panel : @node.RespoNode[T, G] = @node.empty_node()
   for item in items {
@@ -41,10 +47,19 @@ pub fn[T : @node.RespoAction, G] comp_tabs(
     if is_active {
       active_panel = (item.render)()
     }
+    let tab_id = id_prefix + "-tab-" + item_key
+    let panel_id = id_prefix + "-panel-" + item_key
     tab_buttons.push(
       @node.button(
         inner_text=item.label,
         type_="button",
+        attrs=Map([
+          ("id", tab_id),
+          ("role", "tab"),
+          ("aria-selected", if is_active { "true" } else { "false" }),
+          ("aria-controls", panel_id),
+          ("tabindex", if is_active { "0" } else { "-1" }),
+        ]),
         class_name=@node.cx([
           (css_tab_button, true),
           (css_tab_button_active, is_active),
@@ -55,6 +70,8 @@ pub fn[T : @node.RespoAction, G] comp_tabs(
       ),
     )
   }
+  let active_tab_id = id_prefix + "-tab-" + current_key
+  let active_panel_id = id_prefix + "-panel-" + current_key
   @node.div(
     class_list=match class_name {
       Some(c) => [css_tabs_root, c]
@@ -62,8 +79,20 @@ pub fn[T : @node.RespoAction, G] comp_tabs(
     },
     style~,
     [
-      @node.div(class_name=css_tabs_bar, tab_buttons),
-      @node.div(class_name=css_tabs_panel, [active_panel]),
+      @node.div(
+        class_name=css_tabs_bar,
+        attrs=Map([("role", "tablist")]),
+        tab_buttons,
+      ),
+      @node.div(
+        class_name=css_tabs_panel,
+        attrs=Map([
+          ("id", active_panel_id),
+          ("role", "tabpanel"),
+          ("aria-labelledby", active_tab_id),
+        ]),
+        [active_panel],
+      ),
     ],
   )
 }

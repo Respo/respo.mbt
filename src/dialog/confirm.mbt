@@ -5,7 +5,12 @@ using @respo {type RespoStatesTree}
 using @node {text_node}
 
 ///|
-let confirm_next_task : Ref[(() -> Unit)?] = Ref(None)
+let confirm_next_tasks : Map[String, () -> Unit] = Map([])
+
+///|
+fn confirm_cursor_key(cursor : @node.RespoCursor[ConfirmPluginState]) -> String {
+  cursor.cursor.join("/")
+}
 
 ///|
 /// Options for confirm dialog.
@@ -113,13 +118,14 @@ pub fn[T : @node.RespoAction, G] ConfirmPlugin::render(
   self : ConfirmPlugin[T],
 ) -> @node.RespoNode[T, G] {
   let on_confirm = self.on_confirm
+  let task_key = confirm_cursor_key(self.cursor)
   comp_confirm_modal(
     self.options,
     self.state.show,
     on_confirm=fn(dispatch) {
       on_confirm(dispatch)
-      if confirm_next_task.val is Some(task) {
-        confirm_next_task.val = None
+      if confirm_next_tasks.get(task_key) is Some(task) {
+        confirm_next_tasks.remove(task_key)
         task()
       }
       dispatch.set_state(self.cursor, { show: false, text: self.state.text, }) catch {
@@ -127,7 +133,7 @@ pub fn[T : @node.RespoAction, G] ConfirmPlugin::render(
       }
     },
     on_close=fn(dispatch) {
-      confirm_next_task.val = None
+      confirm_next_tasks.remove(task_key)
       dispatch.set_state(self.cursor, { show: false, text: self.state.text, }) catch {
         e => @dom_ffi.error_log("error: \{e}")
       }
@@ -141,7 +147,7 @@ pub fn[T : @node.RespoAction] ConfirmPlugin::show(
   dispatch : @node.DispatchFn[T],
   next_task : () -> Unit,
 ) -> Unit raise @node.RespoCommonError {
-  confirm_next_task.val = Some(next_task)
+  confirm_next_tasks.set(confirm_cursor_key(self.cursor), next_task)
   dispatch.set_state(self.cursor, { show: true, text: self.state.text, })
 }
 

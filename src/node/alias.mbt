@@ -256,7 +256,7 @@ pub fn[T, G] input(
   readonly_? : Bool,
   spellcheck? : Bool,
   attrs~ : Map[String, String] = Map([]),
-  value~ : String = "",
+  value? : String,
   event~ : Map[
     RespoEventType,
     (RespoEvent, DispatchFn[T]) -> Unit raise RespoCommonError,
@@ -322,7 +322,9 @@ pub fn[T, G] input(
   if spellcheck is Some(spellcheck) {
     attrs.set("spellcheck", if spellcheck { "true" } else { "false" })
   }
-  attrs.set("value", value)
+  if value is Some(v) {
+    attrs.set("value", v)
+  }
   if on_click is Some(handler) {
     event.set(Click, handler)
   }
@@ -360,7 +362,7 @@ pub(all) enum TextareaElementAutoComplete {
 pub fn[T, G] textarea(
   class_name? : String,
   class_list~ : Array[String] = [],
-  value~ : String,
+  value? : String,
   autocomplete? : TextareaElementAutoComplete,
   autofocus? : Bool,
   disabled? : Bool,
@@ -385,7 +387,9 @@ pub fn[T, G] textarea(
   if combile_classes(class_name, class_list) is Some(class_name) {
     attrs.set("class", class_name)
   }
-  attrs.set("value", value)
+  if value is Some(v) {
+    attrs.set("value", v)
+  }
   if autocomplete is Some(autocomplete) {
     attrs.set(
       "autocomplete",

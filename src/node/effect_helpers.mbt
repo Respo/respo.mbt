@@ -71,11 +71,14 @@ pub fn DomRef::scroll_into_view(self : DomRef) -> Unit {
 /// Creates a `RespoEffectBox` that binds a component's root DOM element to `dom_ref` on mount
 /// and clears it on unmount.
 pub fn bind_dom_ref(dom_ref : DomRef) -> RespoEffectBox {
-  fn_effect(
-    deps=Json::string("dom-ref"),
-    mounted=fn(node) { dom_ref.cell.val = Some(node.reinterpret_as_element()) },
-    before_unmount=fn(_node) { dom_ref.cell.val = None },
-  )
+  let set_ref = fn(node : @dom_ffi.Node) {
+    dom_ref.cell.val = Some(node.reinterpret_as_element())
+  }
+  fn_effect(deps=Json::string("dom-ref"), mounted=set_ref, updated=set_ref, before_unmount=fn(
+    _node,
+  ) {
+    dom_ref.cell.val = None
+  })
 }
 
 ///|

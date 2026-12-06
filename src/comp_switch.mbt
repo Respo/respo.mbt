@@ -3,18 +3,24 @@
 pub fn[T, G] comp_switch(
   checked~ : Bool,
   label? : String,
+  aria_label? : String,
   disabled~ : Bool = false,
   on_toggle~ : (Bool, @node.DispatchFn[T]) -> Unit raise @node.RespoCommonError,
 ) -> @node.RespoNode[T, G] {
   let next_val = !checked
+  let switch_attrs : Map[String, String] = Map([
+    ("role", "switch"),
+    ("aria-checked", if checked { "true" } else { "false" }),
+  ])
+  match aria_label {
+    Some(name) => switch_attrs.set("aria-label", name)
+    None => if label is None { switch_attrs.set("aria-label", "Toggle") }
+  }
   @node.button(
     type_="button",
     disabled~,
     class_name=css_switch_wrapper,
-    attrs=Map([
-      ("role", "switch"),
-      ("aria-checked", if checked { "true" } else { "false" }),
-    ]),
+    attrs=switch_attrs,
     on_click=(_e, dispatch) => if !disabled { on_toggle(next_val, dispatch) },
     children=@node.compact_children([
       Some(

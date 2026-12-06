@@ -16,12 +16,29 @@ pub fn[T, G] diff_tree(
       let { name: name_old, effects: old_effects, tree: old_child, .. } = right
       if name == name_old {
         let next_coord = coord.push(Comp(name))
+        let changes_before = changes.val.length()
         diff_tree(new_child, old_child, next_coord, dom_path, changes)
+        let mut root_replaced = false
+        for i = changes_before; i < changes.val.length(); i = i + 1 {
+          match changes.val[i] {
+            ReplaceElement(dom_path=rep_path, ..) =>
+              if rep_path.to_array() == dom_path.to_array() {
+                root_replaced = true
+                break
+              }
+            _ => ()
+          }
+        }
         let skipped : @hashset.HashSet[Int32] = @hashset.HashSet([])
-        for idx, effect in effects {
-          match old_effects.get(idx) {
-            Some(old_effect) => if effect == old_effect { skipped.insert(idx) }
-            None => ()
+        if !root_replaced {
+          for idx, effect in effects {
+            match old_effects.get(idx) {
+              Some(old_effect) =>
+                if effect == old_effect {
+                  skipped.insert(idx)
+                }
+              None => ()
+            }
           }
         }
         if skipped.length() < effects.length() {
@@ -291,7 +308,10 @@ fn[T, G] diff_children(
       let old_entry = old_children[old_tracking_pointer]
       if new_entry.0 == old_entry.0 {
         let next_coord = coord.push(Key(new_entry.0))
-        let next_dom_path = dom_path.push(cursor)
+        // Recursive patches run BEFORE queued ModifyChildren mutations, so index against pre-mutation old DOM
+        let next_dom_path = dom_path.push(
+          old_tracking_pointer.reinterpret_as_uint(),
+        )
         diff_tree(new_entry.1, old_entry.1, next_coord, next_dom_path, changes)
         cursor += 1
         new_tracking_pointer += 1

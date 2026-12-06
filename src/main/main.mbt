@@ -108,10 +108,7 @@ fn main {
     let key = event.key()
     let ctrl = event.ctrl_key()
     let meta = event.meta_key()
-    if (ctrl || meta) && (key == "k" || key == "K") {
-      event.prevent_default()
-    }
-    dispatch_global(KeyPress(key, ctrl, meta))
+    dispatch_global(KeyPress(key, ctrl, meta, event))
   })
 }
 

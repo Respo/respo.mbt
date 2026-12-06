@@ -218,7 +218,8 @@ pub fn[T : RespoAction, S : ToJson] DispatchFn::set_state(
 }
 
 ///|
-/// Functional state update helper (React `setState(prev => next)` style).
+/// Snapshot-based functional state update helper.
+/// Computes the next state from the caller-provided `current` render snapshot and dispatches it.
 pub fn[T : RespoAction, S : ToJson] DispatchFn::update_state(
   self : DispatchFn[T],
   cursor : RespoCursor[S],
@@ -335,7 +336,11 @@ fn apply_dom_attr(
           element.reinterpret_as_html_button_element().set_disabled(is_truthy)
         }
         if is_truthy {
-          element.set_attribute(attr_name, "")
+          if attr_name == "hidden" && value == "until-found" {
+            element.set_attribute(attr_name, value)
+          } else {
+            element.set_attribute(attr_name, "")
+          }
         } else {
           element.remove_attribute(attr_name)
         }

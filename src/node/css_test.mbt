@@ -36,3 +36,12 @@ test "static_global_style, static_theme_vars, static_keyframes, and cx" {
     "x y",
   )
 }
+
+///|
+test "two static_style calls on the same line produce distinct class names" {
+  let (c1, c2) = (
+    @node.static_style([("&", @css.respo_style(padding=4 |> Px))]),
+    @node.static_style([("&", @css.respo_style(padding=8 |> Px))]),
+  )
+  assert_not_eq(c1, c2)
+}

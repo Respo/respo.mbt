@@ -1,9 +1,8 @@
 ///|
 /// Global events that can be listened to by components
-#derive(Eq)
 enum GlobalEvent {
   Placeholder
-  KeyPress(String, Bool, Bool)
+  KeyPress(String, Bool, Bool, @dom_ffi.KeyboardEvent)
 }
 
 ///|
@@ -15,7 +14,7 @@ impl Default for GlobalEvent with fn default() -> GlobalEvent {
 pub impl Show for GlobalEvent with fn output(self, logger) {
   match self {
     Placeholder => logger.write_string("Placeholder")
-    KeyPress(key, ctrl, meta) =>
+    KeyPress(key, ctrl, meta, _ev) =>
       logger.write_string("KeyPress(\{key}, ctrl=\{ctrl}, meta=\{meta})")
   }
 }
