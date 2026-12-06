@@ -1,32 +1,32 @@
 ///|
 /// The options for custom drawer.
-// #[derive(Debug, Clone, Default)]
+#derive(Default)
 pub(all) struct DrawerOptions[T, G] {
   /// inline style for backdrop
   backdrop_style : @css.RespoStyle
   /// inline style for card
   card_style : @css.RespoStyle
-  /// title of the drawer, defaults to `drawer`
+  /// title of the drawer, defaults to `Drawer`
   title : String?
   /// render body
   render : DrawerRenderer[T, G]
-} derive(Default)
+}
 
 ///|
 struct DrawerRenderer[T, G](
   ((@node.DispatchFn[T]) -> Unit raise @node.RespoCommonError) -> @node.RespoNode[
     T,
     G,
-  ] raise @node.RespoCommonError
+  ] raise @node.RespoCommonError,
 )
 
 ///|
-impl[T, G] Show for DrawerRenderer[T, G] with output(self, logger) {
-  logger.write_string("(DrawerRenderer \{self})")
+pub impl[T, G] Show for DrawerRenderer[T, G] with fn output(_self, logger) {
+  logger.write_string("(DrawerRenderer)")
 }
 
 ///|
-pub impl[T, G] Default for DrawerRenderer[T, G] with default() -> DrawerRenderer[
+pub impl[T, G] Default for DrawerRenderer[T, G] with fn default() -> DrawerRenderer[
   T,
   G,
 ] {
@@ -84,11 +84,21 @@ fn[T, G] comp_drawer(
                 }
               },
               [
-                div(class_name=ui_column, [
-                  div(class_name=ui_center, [
-                    options.title.unwrap_or("Drawer") |> text_node,
-                  ]),
-                  space(height=8),
+                div(class_name=css_dialog_header, [
+                  span(
+                    class_name=css_dialog_title,
+                    inner_text=options.title.unwrap_or("Drawer"),
+                    [],
+                  ),
+                  button(
+                    inner_text="×",
+                    type_="button",
+                    class_name=css_dialog_close_btn,
+                    attrs=Map([("aria-label", "Close")]),
+                    on_click=fn(_e, dispatch) { on_close(dispatch) },
+                  ),
+                ]),
+                div(class_name=css_dialog_body, [
                   options.render.run(fn(dispatch) { on_close(dispatch) }),
                 ]),
               ],
@@ -111,17 +121,16 @@ fn[T, G] comp_drawer(
 }
 
 ///|
+#derive(Default, ToJson, FromJson)
 struct DrawerPluginState {
   show : Bool
-} derive(Default, ToJson, FromJson)
+}
 
 ///|
-/// a drawer that you can render you down card body
-// #[derive(Debug, Clone)]
+/// A slide-in drawer with a custom rendered body.
 pub(all) struct DrawerPlugin[T, G] {
   state : DrawerPluginState
   options : DrawerOptions[T, G]
-  /// tracking content to display
   cursor : @node.RespoCursor[DrawerPluginState]
 }
 
@@ -132,7 +141,7 @@ pub fn[T : @node.RespoAction, G] DrawerPlugin::render(
   comp_drawer(options=self.options, show=self.state.show, on_close=fn(
     dispatch,
   ) {
-    dispatch.set_state(self.cursor, { show: false }) catch {
+    dispatch.set_state(self.cursor, { show: false, }) catch {
       e => @dom_ffi.error_log(e.to_string())
     }
   })
@@ -143,7 +152,7 @@ pub fn[T : @node.RespoAction, G] DrawerPlugin::show(
   self : DrawerPlugin[T, G],
   dispatch : @node.DispatchFn[T],
 ) -> Unit raise @node.RespoCommonError {
-  dispatch.set_state(self.cursor, { show: true })
+  dispatch.set_state(self.cursor, { show: true, })
 }
 
 ///|
@@ -151,7 +160,7 @@ pub fn[T : @node.RespoAction, G] DrawerPlugin::close(
   self : DrawerPlugin[T, G],
   dispatch : @node.DispatchFn[T],
 ) -> Unit raise @node.RespoCommonError {
-  dispatch.set_state(self.cursor, { show: false })
+  dispatch.set_state(self.cursor, { show: false, })
 }
 
 ///|
@@ -160,5 +169,5 @@ pub fn[T, G] DrawerPlugin::new(
   options : DrawerOptions[T, G],
 ) -> DrawerPlugin[T, G] {
   let cursor = states.path()
-  { state: states.cast_branch(), options, cursor }
+  { state: states.cast_branch(), options, cursor, }
 }

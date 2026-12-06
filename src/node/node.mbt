@@ -5,7 +5,7 @@ pub(all) enum RespoNode[T, G] {
 }
 
 ///|
-pub impl[T, G] Eq for RespoNode[T, G] with equal(
+pub impl[T, G] Eq for RespoNode[T, G] with fn equal(
   self : RespoNode[T, G],
   other : RespoNode[T, G],
 ) -> Bool {
@@ -17,13 +17,16 @@ pub impl[T, G] Eq for RespoNode[T, G] with equal(
 }
 
 ///|
-impl[T, G] Show for RespoNode[T, G] with output(self, logger) {
+pub impl[T, G] Show for RespoNode[T, G] with fn output(self, logger) {
   let ret = match self {
     Component(component) => component.to_string()
     Element(element) => element.to_string()
   }
   logger.write_string(ret)
 }
+
+///|
+pub extend RespoNode with Show::{to_string}
 
 ///|
 pub fn[T, G] RespoNode::to_cirru(self : RespoNode[T, G]) -> Cirru {
@@ -40,12 +43,15 @@ pub(all) suberror RespoCommonError {
 }
 
 ///|
-pub impl Show for RespoCommonError with output(self, logger) {
+pub impl Show for RespoCommonError with fn output(self, logger) {
   let ret = match self {
     RespoCommonError(msg) => "(RespoError \{msg})"
   }
   logger.write_string(ret)
 }
+
+///|
+pub extend RespoCommonError with Show::{to_string}
 
 ///|
 pub fn[T, G] load_coord_target_tree(
@@ -112,37 +118,15 @@ pub fn[T, G] build_dom_tree(
       let next_coord = coord.push(Comp(name))
       build_dom_tree(child, next_coord, handle_event)
     }
-    Element({ name, attrs, style, event, children }) => {
+    Element({ name, attrs, style, event, children, }) => {
       let element = document.create_element(name)
       let mut inner_set = false
       for pair in attrs {
         let (key, value) = pair
-        match key {
-          "style" => @dom_ffi.warn_log("style is handled outside attrs")
-          "innerText" => {
-            inner_set = true
-            element.set_inner_text(value)
-          }
-          "innerHTML" => {
-            inner_set = true
-            element.set_inner_html(value)
-          }
-          "htmlFor" => element.set_html_for(value)
-          "value" =>
-            if name == "input" {
-              element.reinterpret_as_html_input_element().set_value(value)
-            } else if name == "textarea" {
-              element.reinterpret_as_html_textarea_element().set_value(value)
-            } else {
-              element.set_attribute(key, value)
-            }
-          _ =>
-            if key.has_prefix("data-") {
-              element.set_data_attribute(key[5:].to_owned(), value)
-            } else {
-              element.set_attribute(key, value)
-            }
+        if key == "innerText" || key == "innerHTML" {
+          inner_set = true
         }
+        apply_dom_attr(element, name, key, value)
       }
       if !style.is_empty() {
         element.set_attribute("style", style.to_string())
@@ -160,6 +144,13 @@ pub fn[T, G] build_dom_tree(
         .append_child(build_dom_tree(child, next_coord, handle_event))
       }
 
+      // For <select>, set value after <option> children are attached so selection takes effect
+      if name == "select" {
+        if attrs.get("value") is Some(v) {
+          element.reinterpret_as_html_select_element().set_value(v)
+        }
+      }
+
       // util::log!("create handler for element: {} {:?}", name, event);
 
       for pair in event {
@@ -175,7 +166,7 @@ pub fn[T, G] build_dom_tree(
 pub(all) struct DispatchFn[T]((T) -> Unit raise RespoCommonError)
 
 ///|
-pub impl[T] Show for DispatchFn[T] with output(self, logger) {
+pub impl[T] Show for DispatchFn[T] with fn output(self, logger) {
   let ret = match self {
     DispatchFn(_f) => "(DispatchFn ..)"
   }
@@ -185,7 +176,7 @@ pub impl[T] Show for DispatchFn[T] with output(self, logger) {
 ///|
 pub(open) trait RespoAction {
   /// a function for building action to update states is required
-  build_states_action(Array[String], @dom_ffi.JsObscure?, Json?) -> Self
+  fn build_states_action(Array[String], @dom_ffi.JsObscure?, Json?) -> Self
   // detect_intent(Self) -> ActonOp? // TODO
   // build_intent_action(ActonOp) -> Self
 }
@@ -208,7 +199,7 @@ pub struct RespoCursor[T] {
 
 ///|
 pub fn[T] RespoCursor::new(cursor : Array[String]) -> RespoCursor[T] {
-  { cursor, _phantom: None }
+  { cursor, _phantom: None, }
 }
 
 ///|
@@ -221,9 +212,21 @@ pub fn[T : RespoAction, S : ToJson] DispatchFn::set_state(
   let op = T::build_states_action(
     cursor.cursor,
     Some(@dom_ffi.v_to_js_obscure(state)),
-    Some(state.to_json()),
+    Some(ToJson::to_json(state)),
   )
   self.run(op)
+}
+
+///|
+/// Snapshot-based functional state update helper.
+/// Computes the next state from the caller-provided `current` render snapshot and dispatches it.
+pub fn[T : RespoAction, S : ToJson] DispatchFn::update_state(
+  self : DispatchFn[T],
+  cursor : RespoCursor[S],
+  current : S,
+  updater : (S) -> S,
+) -> Unit raise RespoCommonError {
+  self.set_state(cursor, updater(current))
 }
 
 // pub fn DispatchFn::run_intent[T : RespoAction](
@@ -259,4 +262,131 @@ pub fn[T] DispatchFn::new(
   f : (T) -> Unit raise RespoCommonError,
 ) -> DispatchFn[T] {
   f
+}
+
+///|
+fn is_boolean_attr(key : String) -> Bool {
+  match key {
+    "disabled"
+    | "checked"
+    | "readonly"
+    | "readOnly"
+    | "required"
+    | "hidden"
+    | "selected"
+    | "multiple"
+    | "controls"
+    | "open"
+    | "autofocus" => true
+    _ => false
+  }
+}
+
+///|
+fn normalize_attr_name(key : String) -> String {
+  match key {
+    "readOnly" => "readonly"
+    "tabIndex" => "tabindex"
+    "maxLength" => "maxlength"
+    "minLength" => "minlength"
+    "contentEditable" => "contenteditable"
+    _ => key
+  }
+}
+
+///|
+fn apply_dom_attr(
+  element : @dom_ffi.Element,
+  tag_lower : String,
+  key : String,
+  value : String,
+) -> Unit {
+  match key {
+    "style" => @dom_ffi.warn_log("style is handled outside attrs")
+    "innerText" => element.set_inner_text(value)
+    "innerHTML" => element.set_inner_html(value)
+    "htmlFor" => element.set_html_for(value)
+    "value" =>
+      if tag_lower == "input" {
+        let input_el = element.reinterpret_as_html_input_element()
+        if input_el.value() != value {
+          input_el.set_value(value)
+        }
+      } else if tag_lower == "textarea" {
+        let textarea_el = element.reinterpret_as_html_textarea_element()
+        if textarea_el.value() != value {
+          textarea_el.set_value(value)
+        }
+      } else if tag_lower == "select" {
+        let select_el = element.reinterpret_as_html_select_element()
+        if select_el.value() != value {
+          select_el.set_value(value)
+        }
+      } else {
+        element.set_attribute(key, value)
+      }
+    _ =>
+      if is_boolean_attr(key) {
+        let attr_name = normalize_attr_name(key)
+        let is_truthy = value != "false"
+        if attr_name == "checked" && tag_lower == "input" {
+          element.reinterpret_as_html_input_element().set_checked(is_truthy)
+        }
+        if attr_name == "disabled" && tag_lower == "button" {
+          element.reinterpret_as_html_button_element().set_disabled(is_truthy)
+        }
+        if is_truthy {
+          if attr_name == "hidden" && value == "until-found" {
+            element.set_attribute(attr_name, value)
+          } else {
+            element.set_attribute(attr_name, "")
+          }
+        } else {
+          element.remove_attribute(attr_name)
+        }
+      } else {
+        element.set_attribute(normalize_attr_name(key), value)
+      }
+  }
+}
+
+///|
+fn remove_dom_attr(
+  element : @dom_ffi.Element,
+  tag_lower : String,
+  key : String,
+) -> Unit {
+  match key {
+    "innerText" => element.set_inner_text("")
+    "innerHTML" => element.set_inner_html("")
+    "value" =>
+      if tag_lower == "input" {
+        let input_el = element.reinterpret_as_html_input_element()
+        if !input_el.value().is_empty() {
+          input_el.set_value("")
+        }
+      } else if tag_lower == "textarea" {
+        let textarea_el = element.reinterpret_as_html_textarea_element()
+        if !textarea_el.value().is_empty() {
+          textarea_el.set_value("")
+        }
+      } else if tag_lower == "select" {
+        element.reinterpret_as_html_select_element().set_value("")
+      } else {
+        element.remove_attribute(key)
+      }
+    _ =>
+      if is_boolean_attr(key) {
+        let attr_name = normalize_attr_name(key)
+        if attr_name == "checked" && tag_lower == "input" {
+          element.reinterpret_as_html_input_element().set_checked(false)
+        }
+        if attr_name == "disabled" && tag_lower == "button" {
+          element.reinterpret_as_html_button_element().set_disabled(false)
+        }
+        element.remove_attribute(attr_name)
+      } else {
+        element.remove_attribute(normalize_attr_name(key))
+      }
+  }
 }

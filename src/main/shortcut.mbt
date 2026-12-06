@@ -1,19 +1,20 @@
 ///|
 /// State for shortcut demo component
+#derive(Default, ToJson, FromJson)
 struct ShortcutDemoState {
   message : String
   triggered : Bool
-} derive(Default, ToJson, FromJson)
+}
 
 ///|
-/// Component that demonstrates global keyboard shortcut listening
-/// Press Ctrl+K or Cmd+K to trigger the demo
+/// Component that demonstrates global keyboard shortcut listening.
+/// Press Ctrl+K or Cmd+K to trigger the demo (won't fire when typing bare 'k').
 fn comp_shortcut_demo(
   states : RespoStatesTree,
 ) -> RespoNode[ActionOp, GlobalEvent] {
   let ((state : ShortcutDemoState), cursor) = states.local_pair()
-  let tree = div(class_name=style_shortcut_container, [
-    div(class_name=style_shortcut_title, ["Global Shortcut Demo" |> text_node]),
+  let tree = div(class_name=@respo.ui_card, [
+    div(class_name=style_section_title, ["Global Shortcut Demo" |> text_node]),
     div(
       class_name=if state.triggered {
         style_shortcut_message_active
@@ -29,26 +30,20 @@ fn comp_shortcut_demo(
       ],
     ),
     div(class_name=style_shortcut_hint, [
-      "This component listens to global KeyPress events. Try pressing 'k' or 'K' key."
+      "Powered by RespoApp::render_loop_with_global and component-level global listeners."
       |> text_node,
     ]),
   ])
-
-  // Wrap in a component with global event listener
   @respo_node.RespoComponent::named(
     "shortcut-demo",
     tree,
     listeners=Some(fn(event : GlobalEvent, dispatch : DispatchFn[ActionOp]) {
-      @dom_ffi.log("[shortcut-demo] Received global event: \{event}")
-      // Listen to global keyboard events
       match event {
-        KeyPress(key) => {
-          @dom_ffi.log("[shortcut-demo] KeyPress received: \{key}")
-          if key == "k" || key == "K" {
-            @dom_ffi.log("[shortcut-demo] Triggering shortcut for key: \{key}")
-            // Update local state to show triggered message
+        KeyPress(key, ctrl, meta, original_event) =>
+          if (ctrl || meta) && (key == "k" || key == "K") {
+            original_event.prevent_default()
             dispatch.set_state(cursor, {
-              message: "🎉 Shortcut triggered! Key: \{key}",
+              message: "Shortcut triggered! (Ctrl/Cmd + \{key})",
               triggered: true,
             }) catch {
               e =>
@@ -56,59 +51,37 @@ fn comp_shortcut_demo(
                   "[shortcut-demo] Failed to update state: \{e}",
                 )
             }
-
-            // Reset state after 1 second
             let _ = @dom_ffi.set_timeout(
               fn() {
-                @dom_ffi.log("[shortcut-demo] Resetting state after timeout")
-                dispatch.set_state(cursor, { message: "", triggered: false }) catch {
-                  e =>
-                    @dom_ffi.error_log(
-                      "[shortcut-demo] Failed to reset state: \{e}",
-                    )
+                dispatch.set_state(cursor, { message: "", triggered: false, }) catch {
+                  _ => ()
                 }
               },
-              1000,
+              1500,
             )
-          } else {
-            @dom_ffi.log("[shortcut-demo] Ignoring key: \{key}")
           }
-        }
-        _ => @dom_ffi.log("[shortcut-demo] Ignoring non-KeyPress event")
+        _ => ()
       }
     }),
   ).to_node()
 }
 
 ///|
-let style_shortcut_container : String = static_style([
-  (
-    "&",
-    respo_style(
-      padding=16 |> Px,
-      border_width=1 |> Px,
-      border_color=Hsl(0, 0, 80),
-      border_radius=8,
-      background_color=Hsl(210, 100, 98),
-    ),
-  ),
-])
-
-///|
-let style_shortcut_title : String = static_style([
-  ("&", respo_style(font_size=18, font_weight="600", margin_bottom=12 |> Px)),
-])
-
-///|
 let style_shortcut_message_active : String = static_style([
   (
     "&",
     respo_style(
-      color=Hsl(120, 60, 40),
-      font_size=16,
-      padding=8 |> Px,
-      background_color=Hsl(120, 80, 95),
-      border_radius=4,
+      color=Var("--respo-success"),
+      font_size=14,
+      font_weight="500",
+      padding=10 |> Px,
+      background_color=Var("--respo-surface-subtle"),
+      border=@css.CssBorder::new(
+        width=1,
+        style=Solid,
+        color=Var("--respo-success"),
+      ),
+      border_radius=6,
     ),
   ),
 ])
@@ -118,16 +91,28 @@ let style_shortcut_message_inactive : String = static_style([
   (
     "&",
     respo_style(
-      color=Hsl(0, 0, 40),
-      font_size=16,
-      padding=8 |> Px,
-      background_color=Hsl(0, 0, 95),
-      border_radius=4,
+      color=Var("--respo-text-muted"),
+      font_size=14,
+      padding=10 |> Px,
+      background_color=Var("--respo-surface-subtle"),
+      border=@css.CssBorder::new(
+        width=1,
+        style=Solid,
+        color=Var("--respo-border"),
+      ),
+      border_radius=6,
     ),
   ),
 ])
 
 ///|
 let style_shortcut_hint : String = static_style([
-  ("&", respo_style(margin_top=8 |> Px, font_size=12, color=Hsl(0, 0, 60))),
+  (
+    "&",
+    respo_style(
+      margin_top=8 |> Px,
+      font_size=12,
+      color=Var("--respo-text-muted"),
+    ),
+  ),
 ])

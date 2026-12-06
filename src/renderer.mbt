@@ -72,9 +72,9 @@ pub fn[T, U : Eq, G] render_node(
   dispatch_action : (T) -> Unit raise @node.RespoCommonError,
   _interval : Float?,
 ) -> Unit raise @node.RespoCommonError {
-  let prev_store = @ref.new(store.val)
+  let prev_store = Ref(store.val)
   let tree0 : @node.RespoNode[T, G] = renderer()
-  let prev_tree = @ref.new(tree0)
+  let prev_tree = Ref(tree0)
   let handle_event = fn(
     mark : @node.RespoEventMark,
   ) -> Unit raise @node.RespoCommonError {
@@ -92,14 +92,18 @@ pub fn[T, U : Eq, G] render_node(
     // )
     mark_need_rerender()
   }
-  let element = @node.build_dom_tree(tree0, @immut/vector.new(), handle_event)
+  let element = @node.build_dom_tree(
+    tree0,
+    @immut/vector.Vector::empty(),
+    handle_event,
+  )
 
   // collection mounted effects
   let mount_changes : Ref[Array[@node.DomChange[T, G]]] = Ref([])
   @node.collect_effects_outside_in_as(
     tree0,
-    @immut/vector.new(),
-    @immut/vector.new(),
+    @immut/vector.Vector::empty(),
+    @immut/vector.Vector::empty(),
     Mounted,
     mount_changes,
   )
@@ -136,8 +140,8 @@ pub fn[T, U : Eq, G] render_node(
       @node.diff_tree(
         new_tree,
         prev_tree.val,
-        @immut/vector.new(),
-        @immut/vector.new(),
+        @immut/vector.Vector::empty(),
+        @immut/vector.Vector::empty(),
         changes,
       )
       debug_render("\{changes.val.length()} DOM changes")

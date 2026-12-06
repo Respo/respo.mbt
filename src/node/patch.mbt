@@ -6,9 +6,6 @@ pub fn[T, G] patch_tree(
   changes : Array[DomChange[T, G]],
   handle_event : (RespoEventMark) -> Unit raise RespoCommonError,
 ) -> Unit raise RespoCommonError {
-  // let el = mount_target.dyn_ref::<Element>().expect("to element");
-
-  // @dom_ffi.log("changes:(\{changes.length()}) " + changes.join(","))
   if mount_target.child_nodes().length() != 1 {
     raise RespoCommonError(
       "expected a single node under mount target, got: " +
@@ -26,11 +23,7 @@ pub fn[T, G] patch_tree(
               child,
               op.get_dom_path().to_array(),
             )
-            let target_tree = if effect_type == BeforeUnmount {
-              load_coord_target_tree(old_tree, coord.to_array())
-            } else {
-              load_coord_target_tree(tree, coord.to_array())
-            }
+            let target_tree = load_coord_target_tree(tree, coord.to_array())
             match target_tree {
               Component(left) => {
                 let { effects, .. } = left
@@ -38,7 +31,6 @@ pub fn[T, G] patch_tree(
                   if !skip_indexes.contains(idx) {
                     let f = effect.handler
                     f(effect_type, target)
-                    // TODO
                   }
                 }
               }
@@ -51,103 +43,59 @@ pub fn[T, G] patch_tree(
             @dom_ffi.warn_log("target not found")
           }
         }
-      // handle effect before update
       _ => ()
     }
   }
   for op in changes {
-    // @dom_ffi.log("op: " + op.to_string())
     if mount_target.first_child() is Some(child) {
       let target = find_coord_dom_target(child, op.get_dom_path().to_array())
       match op {
         ModifyAttrs(set~, unset~, ..) => {
           let el = target.reinterpret_as_element()
+          let tag_lower = el.tag_name().to_lower()
           for pair in set {
             let (k, v) = pair
-            if k == "innerText" {
-              el.set_inner_text(v)
-            } else if k == "innerHTML" {
-              el.set_inner_html(v)
-            } else if k == "htmlFor" {
-              el.set_html_for(v)
-            } else if k == "value" {
-              match el.tag_name() {
-                "INPUT" => {
-                  let input_el = el.reinterpret_as_html_input_element()
-                  let prev_value = input_el.value()
-                  if prev_value != v {
-                    input_el.set_value(v)
-                  }
-                }
-                "TEXTAREA" => {
-                  let textarea_el = el.reinterpret_as_html_textarea_element()
-                  let prev_value = textarea_el.value()
-                  if prev_value != v {
-                    textarea_el.set_value(v)
-                  }
-                }
-                name => raise RespoCommonError("unsupported value for:" + name)
-              }
-            } else if k.has_prefix("data-") {
-              el.set_data_attribute(k[5:].to_owned(), v)
-            } else {
-              el.set_attribute(k, v)
-            }
+            apply_dom_attr(el, tag_lower, k, v)
           }
           for k in unset {
-            if k == "innerText" {
-              el.set_inner_text("")
-            } else if k == "innerHTML" {
-              el.set_inner_html("")
-            } else if k == "value" {
-              let input_el = el.reinterpret_as_html_input_element()
-              let prev_value = input_el.value()
-              if !prev_value.is_empty() {
-                input_el.set_value("")
-              }
-            } else if k.has_prefix("data-") {
-              el.remove_data_attribute(k[5:].to_owned())
-            } else {
-              el.remove_attribute(k)
-            }
+            remove_dom_attr(el, tag_lower, k)
           }
         }
         ModifyStyle(set~, unset~, ..) => {
           let style = target.style()
           for s in unset {
-            // future solution could be `style.removeProperty`
-            style.set_property(kabab_to_camel_case(s), "")
+            // CSSStyleDeclaration.removeProperty / setProperty expect kebab-case property names
+            style.remove_property(s)
           }
           for pair in set {
             let (k, v) = pair
-            style.set_property(kabab_to_camel_case(k), v)
+            style.set_property(k, v)
           }
         }
         ModifyEvent(add~, remove~, coord~, ..) => {
           let el = target.reinterpret_as_element()
+          for k in remove {
+            detach_event(el, k)
+          }
           for k in add.iter() {
             attach_event(el, k, coord, handle_event)
           }
-          for k in remove {
-            match k {
-              Click => el.unset_onclick()
-              Input => el.reinterpret_as_html_input_element().unset_oninput()
-              DragStart => el.unset_ondragstart()
-              DragEnd => el.unset_ondragend()
-              DragOver => el.unset_ondragover()
-              DragEnter => el.unset_ondragenter()
-              DragLeave => el.unset_ondragleave()
-              Drop => el.unset_ondrop()
-              _ => @dom_ffi.warn_log("TODO event: " + k.to_string())
+        }
+        ReplaceElement(node~, coord~, ..) =>
+          match target.parent_element() {
+            Some(parent) => {
+              let new_element = build_dom_tree(node, coord, handle_event)
+              parent
+              .reinterpret_as_node()
+              .insert_before(new_element, Some(target))
+              target.remove()
             }
+            None =>
+              raise RespoCommonError(
+                "cannot replace element without parent at coord " +
+                coord_path_to_cirru(coord).to_string(),
+              )
           }
-        }
-        ReplaceElement(node~, coord~, ..) => {
-          let parent = target.parent_element()
-          let new_element = build_dom_tree(node, coord, handle_event)
-          parent.reinterpret_as_node().insert_before(new_element, Some(target))
-          target.remove()
-        }
         ModifyChildren(operations~, coord~, ..) => {
           let base_tree = load_coord_target_tree(tree, coord.to_array())
           let old_base_tree = load_coord_target_tree(old_tree, coord.to_array())
@@ -174,13 +122,13 @@ pub fn[T, G] patch_tree(
                   .children()
                   .get(idx.reinterpret_as_int())
                   .unwrap()
-                target.remove_child(child)
+                target.remove_child(child.reinterpret_as_node())
               }
               InsertAfter(idx, k, node) => {
                 let children = target.children()
                 if idx >= children.length().reinterpret_as_uint() {
                   raise RespoCommonError(
-                    "child to insert not found at {}" + idx.to_string(),
+                    "child to insert not found at " + idx.to_string(),
                   )
                 } else {
                   let handler = handle_event
@@ -192,7 +140,10 @@ pub fn[T, G] patch_tree(
                       let child = children
                         .get(idx.reinterpret_as_int() + 1)
                         .unwrap()
-                      target.insert_before(new_element, Some(child))
+                      target.insert_before(
+                        new_element,
+                        Some(child.reinterpret_as_node()),
+                      )
                     }
                     0 => target.append_child(new_element)
                     1 =>
@@ -204,15 +155,15 @@ pub fn[T, G] patch_tree(
                         " at coord " +
                         coord_path_to_cirru(coord).to_string(),
                       )
-                    _ => () // compare returns -1, 0, 1
+                    _ => ()
                   }
                 }
               }
               NestedEffect(
                 nested_coord~,
-                nested_dom_path=nesteed_dom_path,
+                nested_dom_path~,
                 effect_type~,
-                skip_indexes~
+                skip_indexes~,
               ) => {
                 let target_tree = if effect_type == BeforeUnmount {
                   load_coord_target_tree(
@@ -224,7 +175,7 @@ pub fn[T, G] patch_tree(
                 }
                 let nested_el = find_coord_dom_target(
                   target,
-                  nesteed_dom_path.to_array(),
+                  nested_dom_path.to_array(),
                 )
                 match target_tree {
                   Component({ effects, .. }) =>
@@ -245,7 +196,6 @@ pub fn[T, G] patch_tree(
         }
         Effect(coord~, effect_type~, skip_indexes~, ..) => {
           if effect_type == BeforeUpdate {
-            // should be handled before current pass
             continue
           }
           let target_tree = if effect_type == BeforeUnmount {
@@ -277,7 +227,7 @@ pub fn[T, G] patch_tree(
 ///|
 fn find_coord_dom_target(
   mount_target : @dom_ffi.Node,
-  coord : Array[UInt],
+  coord : Array[UInt32],
 ) -> @dom_ffi.Node raise RespoCommonError {
   let mut target = mount_target
   for idx in coord {
@@ -293,289 +243,181 @@ fn find_coord_dom_target(
 }
 
 ///|
+extern "js" fn event_as_mouse(e : @dom_ffi.Event) -> @dom_ffi.MouseEvent =
+  #| (e) => e
+
+///|
+extern "js" fn event_as_keyboard(e : @dom_ffi.Event) -> @dom_ffi.KeyboardEvent =
+  #| (e) => e
+
+///|
+extern "js" fn event_as_input(e : @dom_ffi.Event) -> @dom_ffi.InputEvent =
+  #| (e) => e
+
+///|
+extern "js" fn event_as_focus(e : @dom_ffi.Event) -> @dom_ffi.FocusEvent =
+  #| (e) => e
+
+///|
+extern "js" fn event_as_blur(e : @dom_ffi.Event) -> @dom_ffi.BlurEvent =
+  #| (e) => e
+
+///|
+extern "js" fn event_as_drag(e : @dom_ffi.Event) -> @dom_ffi.DragEvent =
+  #| (e) => e
+
+///|
+extern "js" fn event_as_wheel(e : @dom_ffi.Event) -> @dom_ffi.WheelEvent =
+  #| (e) => e
+
+///|
+extern "js" fn event_composition_data(e : @dom_ffi.Event) -> String =
+  #| (e) => (e && typeof e.data === 'string') ? e.data : ''
+
+///|
+extern "js" fn input_element_type(el : @dom_ffi.Element) -> String =
+  #| (el) => (el && typeof el.type === 'string') ? el.type.toLowerCase() : ''
+
+///|
+fn listener_storage_key(key : RespoEventType) -> String {
+  "__respo_ev_" + key.dom_event_name()
+}
+
+///|
+/// Detaches a previously attached Respo event listener from a DOM element.
+pub fn detach_event(element : @dom_ffi.Element, key : RespoEventType) -> Unit {
+  let obj = element.to_js_object()
+  let storage_key = listener_storage_key(key)
+  if obj.has(storage_key) {
+    let prev : (@dom_ffi.Event) -> Unit = @dom_ffi.js_obscure_to_v(
+      obj.get(storage_key),
+    )
+    element
+    .reinterpret_as_event_target()
+    .remove_event_listener(key.dom_event_name(), prev)
+    let _ = obj.delete(storage_key)
+  }
+}
+
+///|
+/// Attaches a Respo event listener to any DOM element via EventTarget.
 pub fn attach_event(
   element : @dom_ffi.Element,
   key : RespoEventType,
   coord : @immut/vector.Vector[RespoCoord],
   handle_event : (RespoEventMark) -> Unit raise RespoCommonError,
-) -> Unit raise RespoCommonError {
-  // @dom_ffi.log("attach event: " + key.to_string())
-  match key {
-    Click => {
-      let handler = fn(e : @dom_ffi.MouseEvent) -> Unit {
-        let wrap_event = RespoEvent::Click(
+) -> Unit {
+  // Ensure no duplicate listener remains on the same element + event type
+  detach_event(element, key)
+  let listener : (@dom_ffi.Event) -> Unit = fn(raw_event : @dom_ffi.Event) {
+    let event_info : RespoEvent = match key {
+      Click
+      | DblClick
+      | MouseEnter
+      | MouseLeave
+      | MouseDown
+      | MouseUp
+      | MouseMove
+      | ContextMenu => {
+        let e = event_as_mouse(raw_event)
+        RespoEvent::Click(
           client_x=e.client_x(),
           client_y=e.client_y(),
           original_event=e,
         )
-        handle_event({ coord, name: Click, event_info: wrap_event }) catch {
-          e => @dom_ffi.error_log("handle click event: " + e.to_string())
-        }
       }
-      element.set_onclick(handler)
-    }
-    DblClick => {
-      let handler = fn(e : @dom_ffi.MouseEvent) {
-        let wrap_event = RespoEvent::Click(
-          client_x=e.client_x(),
-          client_y=e.client_y(),
+      Keydown | Keyup | Keypress => {
+        let e = event_as_keyboard(raw_event)
+        RespoEvent::Keyboard(
+          key=e.key(),
+          key_code=e.key_code(),
+          shift_key=e.shift_key(),
+          ctrl_key=e.ctrl_key(),
+          alt_key=e.alt_key(),
+          meta_key=e.meta_key(),
+          repeat=e.repeat(),
           original_event=e,
         )
-        handle_event({ coord, name: DblClick, event_info: wrap_event }) catch {
-          e => @dom_ffi.error_log("handle dblclick event: " + e.to_string())
-        }
       }
-      element.set_ondblclick(handler)
-    }
-    Input => {
-      let handler = fn(e : @dom_ffi.InputEvent) {
-        let target = e.target()
-        let el : @dom_ffi.Element = target
+      Input => {
+        let e = event_as_input(raw_event)
+        let el = e.target()
         let value = match el.tag_name() {
           "INPUT" => el.reinterpret_as_html_input_element().value()
           "TEXTAREA" => el.reinterpret_as_html_textarea_element().value()
-          _ =>
-            // TODO Error
-            return
+          "SELECT" => el.reinterpret_as_html_select_element().value()
+          _ => el.text_content()
         }
-        let wrap_event = RespoEvent::Input(value~, original_event=e)
-        handle_event({ coord, name: Input, event_info: wrap_event }) catch {
-          e => @dom_ffi.error_log("handle input event: " + e.to_string())
-        }
+        RespoEvent::Input(value~, original_event=e)
       }
-      match element.tag_name() {
-        "INPUT" =>
-          element.reinterpret_as_html_input_element().set_oninput(handler)
-        "TEXTAREA" =>
-          element
-          .reinterpret_as_html_textarea_element()
-          .set_oninput(Some(handler))
-        _ =>
-          raise RespoCommonError(
-            "unsupported input event: " + element.tag_name(),
+      Change => {
+        let e = event_as_input(raw_event)
+        let el = e.target()
+        let tag = el.tag_name()
+        if tag == "INPUT" {
+          let t = input_element_type(el)
+          let input_el = el.reinterpret_as_html_input_element()
+          if t == "checkbox" || t == "radio" {
+            RespoEvent::Check(
+              checked=input_el.checked(),
+              value=input_el.value(),
+              original_event=raw_event,
+            )
+          } else {
+            RespoEvent::Input(value=input_el.value(), original_event=e)
+          }
+        } else if tag == "TEXTAREA" {
+          RespoEvent::Input(
+            value=el.reinterpret_as_html_textarea_element().value(),
+            original_event=e,
           )
-      }
-    }
-    Change => {
-      let handler = fn(e : @dom_ffi.InputEvent) {
-        let wrap_event = RespoEvent::Input(
-          value=e.target().reinterpret_as_html_input_element().value(),
-          original_event=e,
-        )
-        handle_event({ coord, name: Change, event_info: wrap_event }) catch {
-          e => @dom_ffi.error_log("handle change event: " + e.to_string())
-        }
-      }
-      match element.tag_name() {
-        "INPUT" =>
-          element
-          .reinterpret_as_html_input_element()
-          .set_onchange(Some(handler))
-        "TEXTAREA" =>
-          element
-          .reinterpret_as_html_textarea_element()
-          .set_onchange(Some(handler))
-        _ =>
-          @dom_ffi.warn_log(
-            "not handled change event for element: " + element.tag_name(),
+        } else if tag == "SELECT" {
+          RespoEvent::Input(
+            value=el.reinterpret_as_html_select_element().value(),
+            original_event=e,
           )
+        } else {
+          RespoEvent::Input(value=el.text_content(), original_event=e)
+        }
       }
-    }
-    Keydown => {
-      let handler = fn(e : @dom_ffi.KeyboardEvent) {
-        // crate::util::log!("calling handler");
-        let wrap_event = RespoEvent::Keyboard(
-          key=e.key(),
-          key_code=e.key_code(),
-          shift_key=e.shift_key(),
-          ctrl_key=e.ctrl_key(),
-          alt_key=e.alt_key(),
-          meta_key=e.meta_key(),
-          repeat=e.repeat(),
+      Submit => RespoEvent::Submit(original_event=raw_event)
+      Focus => RespoEvent::Focus(event_as_focus(raw_event))
+      Blur => RespoEvent::Blur(event_as_blur(raw_event))
+      Wheel => {
+        let e = event_as_wheel(raw_event)
+        RespoEvent::Wheel(
+          delta_x=e.delta_x(),
+          delta_y=e.delta_y(),
+          delta_mode=e.delta_mode(),
           original_event=e,
         )
-        handle_event({ coord, name: Keydown, event_info: wrap_event }) catch {
-          e => @dom_ffi.error_log("handle keydown event: " + e.to_string())
-        }
       }
-      match element.tag_name() {
-        "INPUT" =>
-          element
-          .reinterpret_as_html_input_element()
-          .set_onkeydown(Some(handler))
-        "TEXTAREA" =>
-          element
-          .reinterpret_as_html_textarea_element()
-          .set_onkeydown(Some(handler))
-        _ =>
-          @dom_ffi.warn_log(
-            "not handled keydown event for element: " + element.tag_name(),
-          )
-      }
-    }
-    Keyup => {
-      let handler = fn(e : @dom_ffi.KeyboardEvent) {
-        let wrap_event = RespoEvent::Keyboard(
-          key=e.key(),
-          key_code=e.key_code(),
-          shift_key=e.shift_key(),
-          ctrl_key=e.ctrl_key(),
-          alt_key=e.alt_key(),
-          meta_key=e.meta_key(),
-          repeat=e.repeat(),
-          original_event=e,
+      Scroll => RespoEvent::Scroll(original_event=raw_event)
+      CompositionStart | CompositionEnd =>
+        RespoEvent::Composition(
+          data=event_composition_data(raw_event),
+          original_event=raw_event,
         )
-        handle_event({ coord, name: Keyup, event_info: wrap_event }) catch {
-          e => @dom_ffi.error_log("handle keyup event: " + e.to_string())
-        }
-      }
-      match element.tag_name() {
-        "INPUT" =>
-          element.reinterpret_as_html_input_element().set_onkeyup(Some(handler))
-        "TEXTAREA" =>
-          element
-          .reinterpret_as_html_textarea_element()
-          .set_onkeyup(Some(handler))
-        _ =>
-          raise RespoCommonError(
-            "not handled keyup event for element: " + element.tag_name(),
-          )
-      }
-    }
-    Keypress => {
-      let handler = fn(e : @dom_ffi.KeyboardEvent) {
-        let wrap_event = RespoEvent::Keyboard(
-          key=e.key(),
-          key_code=e.key_code(),
-          shift_key=e.shift_key(),
-          ctrl_key=e.ctrl_key(),
-          alt_key=e.alt_key(),
-          meta_key=e.meta_key(),
-          repeat=e.repeat(),
-          original_event=e,
-        )
-        handle_event({ coord, name: Keypress, event_info: wrap_event }) catch {
-          e => @dom_ffi.error_log("handle keypress event: " + e.to_string())
-        }
-      }
-      match element.tag_name() {
-        "INPUT" =>
-          element
-          .reinterpret_as_html_input_element()
-          .set_onkeypress(Some(handler))
-        "TEXTAREA" =>
-          element
-          .reinterpret_as_html_textarea_element()
-          .set_onkeypress(Some(handler))
-        _ =>
-          raise RespoCommonError(
-            "not handled keypress event for element: " + element.tag_name(),
-          )
-      }
-    }
-    Focus => {
-      let handler = fn(e : @dom_ffi.FocusEvent) {
-        let wrap_event : RespoEvent = Focus(e)
-        handle_event({ coord, name: Focus, event_info: wrap_event }) catch {
-          e => @dom_ffi.error_log("handle focus event: " + e.to_string())
-        }
-      }
-      element.reinterpret_as_html_input_element().set_onfocus(Some(handler))
-    }
-    Blur => {
-      let handler = fn(e : @dom_ffi.BlurEvent) -> Unit {
-        let wrap_event = RespoEvent::Blur(e)
-        handle_event({ coord, name: Blur, event_info: wrap_event }) catch {
-          e => @dom_ffi.error_log("handle blur event: " + e.to_string())
-        }
-      }
-      element.reinterpret_as_html_input_element().set_onblur(Some(handler))
-    }
-    DragStart => {
-      let handler = fn(e : @dom_ffi.DragEvent) {
-        let wrap_event = RespoEvent::Drag(
+      DragStart | DragEnd | DragOver | DragEnter | DragLeave | Drop => {
+        let e = event_as_drag(raw_event)
+        RespoEvent::Drag(
           client_x=e.client_x(),
           client_y=e.client_y(),
           data_transfer=e.data_transfer(),
           original_event=e,
         )
-        handle_event({ coord, name: DragStart, event_info: wrap_event }) catch {
-          e => @dom_ffi.error_log("handle dragstart event: " + e.to_string())
-        }
       }
-      element.set_ondragstart(handler)
     }
-    DragEnd => {
-      let handler = fn(e : @dom_ffi.DragEvent) {
-        let wrap_event = RespoEvent::Drag(
-          client_x=e.client_x(),
-          client_y=e.client_y(),
-          data_transfer=e.data_transfer(),
-          original_event=e,
-        )
-        handle_event({ coord, name: DragEnd, event_info: wrap_event }) catch {
-          e => @dom_ffi.error_log("handle dragend event: " + e.to_string())
-        }
-      }
-      element.set_ondragend(handler)
-    }
-    DragOver => {
-      let handler = fn(e : @dom_ffi.DragEvent) {
-        let wrap_event = RespoEvent::Drag(
-          client_x=e.client_x(),
-          client_y=e.client_y(),
-          data_transfer=e.data_transfer(),
-          original_event=e,
-        )
-        handle_event({ coord, name: DragOver, event_info: wrap_event }) catch {
-          e => @dom_ffi.error_log("handle dragover event: " + e.to_string())
-        }
-      }
-      element.set_ondragover(handler)
-    }
-    DragEnter => {
-      let handler = fn(e : @dom_ffi.DragEvent) {
-        let wrap_event = RespoEvent::Drag(
-          client_x=e.client_x(),
-          client_y=e.client_y(),
-          data_transfer=e.data_transfer(),
-          original_event=e,
-        )
-        handle_event({ coord, name: DragEnter, event_info: wrap_event }) catch {
-          e => @dom_ffi.error_log("handle dragenter event: " + e.to_string())
-        }
-      }
-      element.set_ondragenter(handler)
-    }
-    DragLeave => {
-      let handler = fn(e : @dom_ffi.DragEvent) {
-        let wrap_event = RespoEvent::Drag(
-          client_x=e.client_x(),
-          client_y=e.client_y(),
-          data_transfer=e.data_transfer(),
-          original_event=e,
-        )
-        handle_event({ coord, name: DragLeave, event_info: wrap_event }) catch {
-          e => @dom_ffi.error_log("handle dragleave event: " + e.to_string())
-        }
-      }
-      element.set_ondragleave(handler)
-    }
-    Drop => {
-      let handler = fn(e : @dom_ffi.DragEvent) {
-        let wrap_event = RespoEvent::Drag(
-          client_x=e.client_x(),
-          client_y=e.client_y(),
-          data_transfer=e.data_transfer(),
-          original_event=e,
-        )
-        handle_event({ coord, name: Drop, event_info: wrap_event }) catch {
-          e => @dom_ffi.error_log("handle drop event: " + e.to_string())
-        }
-      }
-      element.set_ondrop(handler)
+    handle_event({ coord, name: key, event_info, }) catch {
+      e => @dom_ffi.error_log("handle \{key} event: " + e.to_string())
     }
   }
+  element
+  .reinterpret_as_event_target()
+  .add_event_listener(key.dom_event_name(), listener)
+  element
+  .to_js_object()
+  .set(listener_storage_key(key), @dom_ffi.v_to_js_obscure(listener))
 }
 
 ///|

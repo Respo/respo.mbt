@@ -8,7 +8,7 @@ pub(all) struct RespoComponent[T, G] {
 }
 
 ///|
-pub impl[T, G] Eq for RespoComponent[T, G] with equal(
+pub impl[T, G] Eq for RespoComponent[T, G] with fn equal(
   self : RespoComponent[T, G],
   other : RespoComponent[T, G],
 ) -> Bool {
@@ -26,19 +26,29 @@ pub impl[T, G] Eq for RespoComponent[T, G] with equal(
 }
 
 ///|
-impl[T, G] Show for RespoComponent[T, G] with output(self, logger) {
+pub impl[T, G] Show for RespoComponent[T, G] with fn output(self, logger) {
   let ret = "(RespoComponent \{self.name})"
   logger.write_string(ret)
 }
 
 ///|
+pub extend RespoComponent with Show::{to_string}
+
+///|
 pub fn[T, G] RespoComponent::named(
   name : String,
   tree : RespoNode[T, G],
-  effects? : Array[&RespoEffect] = [],
-  listeners? : ((G, DispatchFn[T]) -> Unit raise RespoCommonError)? = None,
+  effects~ : Array[&RespoEffect] = [],
+  effect_boxes~ : Array[RespoEffectBox] = [],
+  listeners~ : ((G, DispatchFn[T]) -> Unit raise RespoCommonError)? = None,
 ) -> RespoComponent[T, G] {
-  { name, effects: effects.map(fn(x) { x.build_effect() }), tree, listeners }
+  let all_effects : Array[RespoEffectBox] = effects.map(fn(x) {
+    x.build_effect()
+  })
+  for box in effect_boxes {
+    all_effects.push(box)
+  }
+  { name, effects: all_effects, tree, listeners, }
 }
 
 ///|

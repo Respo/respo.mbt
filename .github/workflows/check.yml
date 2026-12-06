@@ -22,7 +22,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: "yarn"
 
       - name: moon check
@@ -35,6 +35,7 @@ jobs:
 
       - name: moon test
         run: |
+          moon test --target js
           moon build --target js --debug
 
       - name: "compiles to js"

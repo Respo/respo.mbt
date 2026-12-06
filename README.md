@@ -16,6 +16,8 @@ Core ideas:
 - Uni-directional data flow, dispatching is only allowed when user events occur
 - Effects are for DOM updates, rather than dispatching actions
 - **Physical equality optimization** - Since data is immutable, unchanged references are skipped during re-rendering
+- **Static CSS-in-JS** - Single shared `<style id="respo-static-styles">` injection, SSR/build-time `extract_static_css()`, `static_global_style`, `static_keyframes`, CSS variable theme tokens (`static_theme_vars`), and `cx`/`class_names`
+- **State-tree ergonomics & React-inspired utilities** - `RespoStatesTree` (`pick_path`, `local_pair_with`, `remove_branch`, `prune_branches`), immutable `RespoContext` & light/dark theme mode, declarative `fn_effect` & `DomRef`, `comp_error_boundary`, rich HTML form/semantic elements & events, plus polished dialogs (`AlertPlugin`, `ConfirmPlugin`, `PromptPlugin`, `ModalPlugin`, `DrawerPlugin`, `ToastPlugin`), `comp_tabs`, and `comp_switch`
 
 This project is in beta stage. APIs and structure are relatively stable.
 
