@@ -1,6 +1,6 @@
 name = "tiye/respo"
 
-version = "0.3.4"
+version = "0.4.0"
 
 import {
   "tiye/dom-ffi@0.5.1",
